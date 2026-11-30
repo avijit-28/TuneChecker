@@ -6,8 +6,8 @@ import {
   History,
   Settings as SettingsIcon,
   AudioWaveform,
-  Headphones,
   X,
+  Sparkles,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -28,8 +28,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onClose }) => {
     <aside
       className={`sidebar-desktop ${mobileOpen ? 'mobile-open' : ''}`}
       style={{
-        width: '248px',
-        background: 'linear-gradient(180deg, #14112B 0%, #1C183D 100%)',
+        width: '256px',
+        background: 'linear-gradient(180deg, #13112B 0%, #171438 50%, #0F0D24 100%)',
         borderRight: '1px solid rgba(255, 255, 255, 0.08)',
         display: 'flex',
         flexDirection: 'column',
@@ -38,6 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onClose }) => {
         top: 0,
         overflowY: 'auto',
         flexShrink: 0,
+        zIndex: 110,
       }}
       aria-label="Main Navigation"
     >
@@ -70,10 +71,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onClose }) => {
             <AudioWaveform size={20} />
           </div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: '16px', color: '#ffffff', lineHeight: 1.2 }}>
+            <div style={{ fontWeight: 800, fontSize: '16px', color: '#ffffff', lineHeight: 1.2, letterSpacing: '-0.01em' }}>
               TuneChecker
             </div>
-            <div style={{ fontSize: '10px', color: '#9F9AC8', letterSpacing: '0.06em', marginTop: '2px' }}>
+            <div style={{ fontSize: '10.5px', color: '#A5B4FC', letterSpacing: '0.04em', marginTop: '2px', fontWeight: 600 }}>
               SALES CALL AUDITOR
             </div>
           </div>
@@ -85,13 +86,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onClose }) => {
           className="mobile-nav-close"
           aria-label="Close navigation menu"
           style={{
-            background: 'rgba(255, 255, 255, 0.08)',
+            background: 'transparent',
             border: 'none',
-            borderRadius: '8px',
-            padding: '6px',
-            color: '#E2E0F5',
+            color: '#94A3B8',
             cursor: 'pointer',
-            display: 'none',
+            padding: '6px',
+            borderRadius: '6px',
             alignItems: 'center',
             justifyContent: 'center',
           }}
@@ -100,72 +100,84 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onClose }) => {
         </button>
       </div>
 
-      {/* Navigation Links */}
-      <nav style={{ padding: '18px 14px', flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/'}
-              onClick={() => onClose?.()}
-              style={({ isActive }) => ({
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px',
-                padding: '11px 14px',
-                borderRadius: '10px',
-                fontSize: '14px',
-                fontWeight: isActive ? 600 : 500,
-                color: isActive ? '#ffffff' : '#B2AED4',
-                background: isActive
-                  ? 'linear-gradient(90deg, #5B5CE6 0%, #8B5CF6 100%)'
-                  : 'transparent',
-                boxShadow: isActive ? '0 6px 18px rgba(99, 102, 241, 0.35)' : 'none',
-                textDecoration: 'none',
-                transition: 'all 0.18s ease',
-              })}
-            >
-              <Icon size={18} />
+      {/* Main Navigation Links */}
+      <nav
+        style={{
+          padding: '20px 14px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '6px',
+          flex: 1,
+        }}
+      >
+        <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', letterSpacing: '0.08em', padding: '0 12px 6px 12px' }}>
+          CORE PLATFORM
+        </div>
+
+        {navItems.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.to === '/'}
+            onClick={() => onClose?.()}
+            style={({ isActive }) => ({
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '11px 14px',
+              borderRadius: '10px',
+              fontSize: '14px',
+              fontWeight: isActive ? 600 : 500,
+              textDecoration: 'none',
+              transition: 'all 0.15s ease',
+              color: isActive ? '#ffffff' : '#94A3B8',
+              background: isActive
+                ? 'linear-gradient(135deg, rgba(99, 102, 241, 0.28) 0%, rgba(139, 92, 246, 0.22) 100%)'
+                : 'transparent',
+              border: isActive ? '1px solid rgba(139, 92, 246, 0.35)' : '1px solid transparent',
+              boxShadow: isActive ? '0 4px 14px rgba(99, 102, 241, 0.15)' : 'none',
+            })}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <item.icon size={18} />
               <span>{item.label}</span>
-            </NavLink>
-          );
-        })}
+            </div>
+          </NavLink>
+        ))}
       </nav>
 
-      {/* Bottom AI Call Audit Promo Card */}
-      <div style={{ padding: '16px 14px' }}>
+      {/* Bottom Promo Card */}
+      <div style={{ padding: '16px' }}>
         <div
           style={{
+            background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(139, 92, 246, 0.10) 100%)',
+            border: '1px solid rgba(139, 92, 246, 0.25)',
             borderRadius: '14px',
-            padding: '16px 14px',
-            background: 'linear-gradient(145deg, rgba(99, 102, 241, 0.25) 0%, rgba(139, 92, 246, 0.16) 100%)',
-            border: '1px solid rgba(167, 139, 250, 0.28)',
+            padding: '16px',
             textAlign: 'center',
+            position: 'relative',
+            overflow: 'hidden',
           }}
         >
           <div
             style={{
-              width: '40px',
-              height: '40px',
-              margin: '0 auto 10px auto',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, #6366F1 0%, #A855F7 100%)',
-              display: 'flex',
+              width: '36px',
+              height: '36px',
+              borderRadius: '10px',
+              background: 'rgba(99, 102, 241, 0.2)',
+              display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#fff',
-              boxShadow: '0 4px 16px rgba(139, 92, 246, 0.45)',
+              marginBottom: '10px',
             }}
           >
-            <Headphones size={20} />
+            <Sparkles size={18} color="#A5B4FC" />
           </div>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>
+          <div style={{ fontWeight: 700, fontSize: '13px', color: '#ffffff', marginBottom: '4px' }}>
             AI Call Audit
           </div>
-          <div style={{ fontSize: '11px', color: '#C4C0E8', marginTop: '4px', lineHeight: 1.4 }}>
-            Transcribe • Analyze • Audit with Voice AI
+          <div style={{ fontSize: '11px', color: '#94A3B8', lineHeight: 1.4 }}>
+            2-Layer Voice Tone & Action Tracking powered by PostgreSQL
           </div>
         </div>
       </div>

@@ -3,7 +3,7 @@ import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
-export const AppShell: React.FC = () => {
+export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   return (
@@ -11,8 +11,8 @@ export const AppShell: React.FC = () => {
       style={{
         display: 'flex',
         minHeight: '100vh',
-        backgroundColor: 'var(--color-bg)',
-        color: 'var(--color-text-primary)',
+        backgroundColor: '#0E0C22',
+        color: '#ffffff',
         fontFamily: 'Inter, system-ui, -apple-system, sans-serif'
       }}
     >
@@ -34,14 +34,14 @@ export const AppShell: React.FC = () => {
           className="app-shell-main"
           style={{
             flex: 1,
-            padding: '20px 24px',
-            maxWidth: '1400px',
+            padding: '24px 28px',
+            maxWidth: '1440px',
             width: '100%',
             margin: '0 auto',
             boxSizing: 'border-box'
           }}
         >
-          <Outlet />
+          {children || <Outlet />}
         </main>
       </div>
     </div>

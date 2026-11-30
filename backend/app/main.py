@@ -1,4 +1,5 @@
 import uuid
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
@@ -14,8 +15,19 @@ from app.utils.errors import (
     generic_error_handler
 )
 from app.api.v1.router import api_router
+from app.core.middleware import SecurityHeadersMiddleware
+from app.core.rate_limiter import RateLimiterMiddleware
+from app.db.enterprise import init_enterprise_databases, close_enterprise_databases
 
 setup_logging(settings.LOG_LEVEL)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: Initialize all 6 enterprise database adapters in parallel
+    await init_enterprise_databases()
+    yield
+    # Shutdown: Safely close database connection pools
+    await close_enterprise_databases()
 
 def create_app() -> FastAPI:
     app = FastAPI(
@@ -23,8 +35,15 @@ def create_app() -> FastAPI:
         description="Sales Call Quality Analysis Agent API",
         version="1.0.0",
         docs_url="/api/docs",
-        openapi_url="/api/openapi.json"
+        openapi_url="/api/openapi.json",
+        lifespan=lifespan,
     )
+
+    # Rate Limiter Middleware (<2ms overhead, sliding-window Redis + fallback)
+    app.add_middleware(RateLimiterMiddleware)
+
+    # Enterprise Security Headers Middleware (HSTS, CSP, nosniff, DENY)
+    app.add_middleware(SecurityHeadersMiddleware)
 
     # CORS
     origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
@@ -34,7 +53,14 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Request-ID"]
+        expose_headers=[
+            "X-Request-ID",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-RateLimit-Reset",
+            "X-RateLimit-Overhead-Ms",
+            "Retry-After",
+        ]
     )
 
     # Request ID Middleware

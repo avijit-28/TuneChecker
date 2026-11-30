@@ -123,10 +123,18 @@ class Settings(BaseSettings):
     ALERT_WEBHOOK_URL: Optional[str] = None
     ALERT_ON_RED_ONLY: bool = True
 
-    # Security / CORS
-    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Security / CORS / Auth
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
     HUGGINGFACE_TOKEN: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
+    JWT_SECRET_KEY: str = "tunechecker-enterprise-secret-key-super-secure-jwt-token-2026-production"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    REDIS_URL: str = "redis://localhost:6379/0"
+    POSTGRES_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/tunechecker"
+    RATE_LIMIT_PER_MINUTE: int = 120
+    RATE_LIMIT_BURST: int = 30
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",

@@ -64,10 +64,13 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException) -> J
         503: "SERVICE_UNAVAILABLE"
     }
     code = code_map.get(exc.status_code, "HTTP_ERROR")
+    headers = {"X-Request-ID": req_id}
+    if exc.headers:
+        headers.update(exc.headers)
     return JSONResponse(
         status_code=exc.status_code,
         content=make_error_payload(code, str(exc.detail), False, {}, req_id),
-        headers={"X-Request-ID": req_id}
+        headers=headers
     )
 
 async def generic_error_handler(request: Request, exc: Exception) -> JSONResponse:

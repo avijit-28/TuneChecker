@@ -1,0 +1,181 @@
+version: '3.8'
+
+services:
+  # =========================================================================
+  # 1. PostgreSQL 16: Relational Core (Users, RBAC, Calls, Audit Master)
+  # =========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: tunechecker-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tunechecker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tunechecker_secure_pass_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-tunechecker_enterprise}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tunechecker} -d ${POSTGRES_DB:-tunechecker_enterprise}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - enterprise-net
+
+  # =========================================================================
+  # 2. Redis 7: High-Speed Cache, Sliding-Window Rate Limiting, Pub/Sub
+  # =========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: tunechecker-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD:-tunechecker_redis_pass_2026}
+      --appendonly yes
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-tunechecker_redis_pass_2026}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - enterprise-net
+
+  # =========================================================================
+  # 3. MongoDB 7: Document Store for Utterance Transcripts & Rich Analysis
+  # =========================================================================
+  mongo:
+    image: mongo:7.0
+    container_name: tunechecker-mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-tunechecker}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-tunechecker_mongo_pass_2026}
+      MONGO_INITDB_DATABASE: ${MONGO_DB:-tunechecker_transcripts}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "echo 'db.runCommand(\"ping\").ok' | mongosh localhost:27017/test --quiet"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - enterprise-net
+
+  # =========================================================================
+  # 4. Cassandra 4.1: High-Throughput Time-Series Acoustic Telemetry
+  # =========================================================================
+  cassandra:
+    image: cassandra:4.1
+    container_name: tunechecker-cassandra
+    restart: unless-stopped
+    environment:
+      CASSANDRA_CLUSTER_NAME: "TuneCheckerTelemetryCluster"
+      CASSANDRA_DC: "datacenter1"
+      CASSANDRA_ENDPOINT_SNITCH: "GossipingPropertyFileSnitch"
+      MAX_HEAP_SIZE: "512M"
+      HEAP_NEWSIZE: "128M"
+    ports:
+      - "9042:9042"
+    volumes:
+      - cassandra_data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'DESCRIBE KEYSPACES;' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - enterprise-net
+
+  # =========================================================================
+  # 5. Neo4j 5 Community: Graph Engine for Rep-Customer-Org Hierarchy
+  # =========================================================================
+  neo4j:
+    image: neo4j:5-community
+    container_name: tunechecker-neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: "${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-tunechecker_neo4j_pass_2026}"
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_dbms_memory_pagecache_size: "256M"
+      NEO4J_dbms_memory_heap_initial__size: "256M"
+      NEO4J_dbms_memory_heap_max__size: "512M"
+    ports:
+      - "7474:7474" # HTTP Browser UI
+      - "7687:7687" # Bolt protocol
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - enterprise-net
+
+  # =========================================================================
+  # 6. Elasticsearch 8: High-Performance Full-Text Transcript & Semantic Search
+  # =========================================================================
+  elasticsearch:
+    image: elasticsearch:8.13.0
+    container_name: tunechecker-elastic
+    restart: unless-stopped
+    environment:
+      node.name: tunechecker-es01
+      cluster.name: tunechecker-search-cluster
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      bootstrap.memory_lock: "true"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    volumes:
+      - elastic_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -vq '\"status\":\"red\"' || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - enterprise-net
+
+networks:
+  enterprise-net:
+    driver: bridge
+    name: tunechecker-enterprise-net
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  mongo_data:
+    driver: local
+  cassandra_data:
+    driver: local
+  neo4j_data:
+    driver: local
+  neo4j_logs:
+    driver: local
+  elastic_data:
+    driver: local
