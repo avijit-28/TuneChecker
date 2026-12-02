@@ -509,9 +509,13 @@ export const DashboardPage: React.FC = () => {
               <div style={{ fontSize: '18px', fontWeight: 700, color: '#F87171', marginTop: '2px' }}>{kpis.red}</div>
             </div>
             <div style={{ padding: '10px 12px', borderRadius: '10px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
-              <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>LATENCY</div>
+              <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>AVG AUDIT TIME</div>
               <div style={{ fontSize: '18px', fontWeight: 700, color: '#38BDF8', marginTop: '2px' }}>
-                {kpis.avg_processing_sec ? `${kpis.avg_processing_sec.toFixed(1)}s` : '--'}
+                {kpis.avg_processing_sec != null && kpis.avg_processing_sec > 0
+                  ? `${kpis.avg_processing_sec.toFixed(1)}s`
+                  : hasAnalyzed
+                    ? '<1s'
+                    : '--'}
               </div>
             </div>
           </div>
@@ -613,7 +617,7 @@ export const DashboardPage: React.FC = () => {
                 <BarChart data={velocitySeries}>
                   <CartesianGrid stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="period" stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} width={34} />
+                  <YAxis stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} width={34} allowDecimals={false} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#0F0F1A',
@@ -632,7 +636,7 @@ export const DashboardPage: React.FC = () => {
                 <LineChart data={velocitySeries}>
                   <CartesianGrid stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="period" stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} width={34} />
+                  <YAxis stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} width={34} allowDecimals={false} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#0F0F1A',
@@ -669,7 +673,7 @@ export const DashboardPage: React.FC = () => {
                   </defs>
                   <CartesianGrid stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="period" stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} width={34} />
+                  <YAxis stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} width={34} allowDecimals={false} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#0F0F1A',
@@ -679,10 +683,10 @@ export const DashboardPage: React.FC = () => {
                       color: '#F8FAFC',
                     }}
                   />
-                  {visibleSeries.audited && <Area type="monotone" dataKey="audited" name="Total Audited" stroke="#38BDF8" strokeWidth={2} fill="url(#auditedGrad)" />}
-                  {visibleSeries.protected && <Area type="monotone" dataKey="protected" name="Green Protected" stroke="#34D399" strokeWidth={2} fill="url(#protectedGrad)" />}
-                  {visibleSeries.review && <Area type="monotone" dataKey="review" name="Needs Review" stroke="#FBBF24" strokeWidth={2} fill="url(#reviewGrad)" />}
-                  {visibleSeries.flagged && <Area type="monotone" dataKey="flagged" name="Flagged Red" stroke="#F87171" strokeWidth={2} fill="url(#redGrad)" />}
+                  {visibleSeries.audited && <Area type="monotone" dataKey="audited" name="Total Audited" stroke="#38BDF8" strokeWidth={2} dot={{ r: 3 }} fill="url(#auditedGrad)" />}
+                  {visibleSeries.protected && <Area type="monotone" dataKey="protected" name="Green Protected" stroke="#34D399" strokeWidth={2} dot={{ r: 3 }} fill="url(#protectedGrad)" />}
+                  {visibleSeries.review && <Area type="monotone" dataKey="review" name="Needs Review" stroke="#FBBF24" strokeWidth={2} dot={{ r: 3 }} fill="url(#reviewGrad)" />}
+                  {visibleSeries.flagged && <Area type="monotone" dataKey="flagged" name="Flagged Red" stroke="#F87171" strokeWidth={2} dot={{ r: 3 }} fill="url(#redGrad)" />}
                 </AreaChart>
               )}
             </ResponsiveContainer>

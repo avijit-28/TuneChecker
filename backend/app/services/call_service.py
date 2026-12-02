@@ -821,8 +821,8 @@ class CallService:
         for c_obj in sorted(calls, key=lambda x: x.created_at or datetime.min, reverse=True):
             if c_obj.status == "complete":
                 pt = _calc_processing_sec(c_obj)
-                if pt is not None and pt > 0:
-                    completed_times.append(pt)
+                if pt is not None and pt >= 0:
+                    completed_times.append(max(0.1, pt))
 
         last_processing_sec = completed_times[0] if completed_times else None
         avg_processing_sec = round(sum(completed_times) / len(completed_times), 1) if completed_times else None
