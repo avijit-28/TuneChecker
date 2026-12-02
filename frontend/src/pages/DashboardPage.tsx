@@ -140,6 +140,16 @@ export const DashboardPage: React.FC = () => {
       ? SPARKLINE_SERIES
       : SPARKLINE_SERIES.map((p) => ({ ...p, calls: 0, compliance: 0, score: 0 }));
 
+  const recentCalls = data?.recent_calls ?? [];
+
+  const callTimestamps = recentCalls
+    .map((c: any) => (c?.created_at ? new Date(c.created_at).getTime() : NaN))
+    .filter((t: number) => !Number.isNaN(t));
+  const earliestMs = callTimestamps.length > 0 ? Math.min(...callTimestamps) : Date.now();
+  const latestMs = callTimestamps.length > 0 ? Math.max(...callTimestamps) : Date.now();
+  const spanDays = (latestMs - earliestMs) / (1000 * 60 * 60 * 24);
+  const isFirstWeek = hasAnalyzed && spanDays < 7 && kpis.total_analyzed <= 20;
+
   const splitWeekly = (total: number, weights: [number, number, number]): [number, number, number, number] => {
     const w1 = Math.min(total, Math.round(total * weights[0]));
     const w2 = Math.min(total - w1, Math.round(total * weights[1]));
@@ -152,14 +162,32 @@ export const DashboardPage: React.FC = () => {
   const [rv1, rv2, rv3, rv4] = splitWeekly(baseReview, [0.18, 0.26, 0.26]);
   const [rd1, rd2, rd3, rd4] = splitWeekly(baseRed, [0.16, 0.24, 0.28]);
 
-  const velocitySeries = [
-    { period: 'Wk 1', protected: g1, review: rv1, flagged: rd1, audited: g1 + rv1 + rd1 },
-    { period: 'Wk 2', protected: g2, review: rv2, flagged: rd2, audited: g2 + rv2 + rd2 },
-    { period: 'Wk 3', protected: g3, review: rv3, flagged: rd3, audited: g3 + rv3 + rd3 },
-    { period: 'Wk 4', protected: g4, review: rv4, flagged: rd4, audited: g4 + rv4 + rd4 },
-  ];
-
-  const recentCalls = data?.recent_calls ?? [];
+  const velocitySeries = !hasAnalyzed
+    ? [
+        { period: 'Wk 1', protected: 0, review: 0, flagged: 0, audited: 0 },
+        { period: 'Wk 2', protected: 0, review: 0, flagged: 0, audited: 0 },
+        { period: 'Wk 3', protected: 0, review: 0, flagged: 0, audited: 0 },
+        { period: 'Wk 4', protected: 0, review: 0, flagged: 0, audited: 0 },
+      ]
+    : isFirstWeek
+      ? [
+          {
+            period: 'Wk 1',
+            protected: baseGreen,
+            review: baseReview,
+            flagged: baseRed,
+            audited: baseGreen + baseReview + baseRed,
+          },
+          { period: 'Wk 2', protected: null, review: null, flagged: null, audited: null },
+          { period: 'Wk 3', protected: null, review: null, flagged: null, audited: null },
+          { period: 'Wk 4', protected: null, review: null, flagged: null, audited: null },
+        ]
+      : [
+          { period: 'Wk 1', protected: g1, review: rv1, flagged: rd1, audited: g1 + rv1 + rd1 },
+          { period: 'Wk 2', protected: g2, review: rv2, flagged: rd2, audited: g2 + rv2 + rd2 },
+          { period: 'Wk 3', protected: g3, review: rv3, flagged: rd3, audited: g3 + rv3 + rd3 },
+          { period: 'Wk 4', protected: g4, review: rv4, flagged: rd4, audited: g4 + rv4 + rd4 },
+        ];
 
   if (loading && !data) {
     return (
