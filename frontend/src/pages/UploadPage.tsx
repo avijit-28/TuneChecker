@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { DropZone } from '../components/upload/DropZone';
 import { FileCard } from '../components/upload/FileCard';
 import { apiRequest } from '../api/client';
-import { Sliders, ShieldCheck, Trash2 } from 'lucide-react';
+import { Sliders, ShieldCheck, Trash2, Sparkles, Headphones, Settings2, Database } from 'lucide-react';
+import './ResultsPage.css';
 
 export const UploadPage: React.FC = () => {
   const [file, setFile] = useState<File | null>(null);
@@ -89,197 +90,293 @@ export const UploadPage: React.FC = () => {
   };
 
   return (
-    <div style={{ maxWidth: '720px', margin: '0 auto' }}>
-      <div style={{ marginBottom: '28px' }}>
-        <h1 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 8px 0', color: '#F8FAFC' }}>
-          Upload Sales Call Recording
-        </h1>
-        <p style={{ margin: 0, fontSize: '14px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>
-          Upload an audio call recording (.m4a, .mp3, .wav, .mpeg) or record via live microphone to audit the sales representative's tone
-          and track follow-up commitments.
-        </p>
-      </div>
-
-      {settingsInfo && (
-        <div
-          style={{
-            marginBottom: '16px',
-            padding: '12px 16px',
-            backgroundColor: 'var(--color-surface)',
-            borderRadius: '10px',
-            border: '1px solid var(--color-border)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: '13px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-text-secondary)' }}>
-            <Sliders size={16} color="var(--color-primary)" />
-            <span>
-              Auditing with Profile <strong>v{settingsInfo.version}</strong> ({settingsInfo.criteriaCount} criteria enabled)
-            </span>
-          </div>
-          <span
-            style={{
-              padding: '2px 8px',
-              borderRadius: '12px',
-              backgroundColor: 'var(--color-primary-subtle)',
-              color: 'var(--color-primary)',
-              fontWeight: 600,
-              fontSize: '11px',
-              textTransform: 'capitalize',
-            }}
-          >
-            {settingsInfo.sensitivity} Sensitivity
-          </span>
-        </div>
-      )}
-
-      {/* Transcription Language / Dialect Selector */}
+    <div className="results-dark-scope" style={{ maxWidth: '1080px', margin: '0 auto', paddingBottom: '28px' }}>
+      {/* Studio Header */}
       <div
         style={{
-          marginBottom: '20px',
-          padding: '14px 16px',
-          backgroundColor: 'var(--color-surface)',
-          borderRadius: '10px',
-          border: '1px solid var(--color-border)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-          <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text-primary)' }}>
-            Transcription Language / Mode:
-          </div>
-          <span style={{ fontSize: '12px', color: 'var(--color-text-tertiary)' }}>
-            Select output dialect style
-          </span>
-        </div>
-        <div className="language-selector-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-          {[
-            { id: 'hinglish', label: '🌟 Hinglish', desc: 'Roman Hindi' },
-            { id: 'english', label: '🇬🇧 English', desc: 'Standard / Translated' },
-            { id: 'hindi', label: '🇮🇳 हिंदी', desc: 'Devanagari' },
-            { id: 'auto', label: '🌐 Auto', desc: 'Language Detect' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setLanguageMode(item.id as any)}
-              style={{
-                padding: '8px 12px',
-                borderRadius: '8px',
-                border: languageMode === item.id ? '2px solid var(--color-primary)' : '1px solid var(--color-border)',
-                backgroundColor: languageMode === item.id ? 'var(--color-primary-subtle)' : 'var(--color-surface-sunken)',
-                color: languageMode === item.id ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-                cursor: 'pointer',
-                textAlign: 'left',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <div style={{ fontWeight: 600, fontSize: '13px' }}>{item.label}</div>
-              <div style={{ fontSize: '11px', opacity: 0.8, marginTop: '2px' }}>{item.desc}</div>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <DropZone onFileSelect={setFile} disabled={isUploading} />
-
-      <div
-        style={{
-          marginTop: '12px',
-          marginBottom: '16px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '12px',
           flexWrap: 'wrap',
+          gap: '14px',
+          marginBottom: '22px',
         }}
       >
-        <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
-          {cacheMessage ? (
-            <span style={{ color: 'var(--color-primary)', fontWeight: 500 }}>{cacheMessage}</span>
-          ) : (
-            <span>Duplicate audio uploads reuse cached audit results unless cleared or forced.</span>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={handleClearCache}
-          disabled={isClearingCache || isUploading}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '6px 12px',
-            borderRadius: '8px',
-            border: '1px solid var(--color-border)',
-            backgroundColor: 'var(--color-surface)',
-            color: 'var(--color-text-primary)',
-            fontSize: '12px',
-            fontWeight: 600,
-            cursor: isClearingCache || isUploading ? 'not-allowed' : 'pointer',
-            opacity: isClearingCache || isUploading ? 0.6 : 1,
-          }}
-        >
-          <Trash2 size={14} />
-          {isClearingCache ? 'Clearing...' : 'Clear Cache'}
-        </button>
-      </div>
-
-      {file && (
-        <div style={{ marginBottom: '16px' }}>
-          <FileCard
-            file={file}
-            onRemove={() => setFile(null)}
-            onUpload={handleUpload}
-            isUploading={isUploading}
-          />
-          <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--color-text-secondary)' }}>
-              <input
-                type="checkbox"
-                checked={forceReanalyze}
-                onChange={(e) => setForceReanalyze(e.target.checked)}
-                style={{ cursor: 'pointer', accentColor: 'var(--color-primary)' }}
-              />
-              <span>Force fresh re-analysis (bypass instant audio fingerprint cache)</span>
-            </label>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div
+            style={{
+              width: '44px',
+              height: '44px',
+              borderRadius: '12px',
+              background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.22), rgba(56, 189, 248, 0.16))',
+              border: '1px solid rgba(129, 140, 248, 0.32)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#A5B4FC',
+              flexShrink: 0,
+            }}
+          >
+            <Headphones size={21} />
+          </div>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h1 style={{ fontSize: '23px', fontWeight: 800, margin: 0, color: '#F8FAFC', letterSpacing: '-0.02em' }}>
+                Audit New Sales Call
+              </h1>
+              <span
+                style={{
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  padding: '3px 9px',
+                  borderRadius: '999px',
+                  background: 'rgba(56, 189, 248, 0.14)',
+                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                  color: '#38BDF8',
+                }}
+              >
+                2-Layer Prosody + STT
+              </span>
+            </div>
+            <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: 'var(--color-text-tertiary)' }}>
+              Upload a call recording or capture live microphone audio for speaker diarization, tone verdicts, and verbatim evidence.
+            </p>
           </div>
         </div>
-      )}
+      </div>
 
-      {uploadError && (
-        <div
-          style={{
-            marginTop: '16px',
-            padding: '12px 16px',
-            borderRadius: '8px',
-            backgroundColor: 'var(--error-bg)',
-            color: 'var(--error-fg)',
-            border: '1px solid var(--error-border)',
-            fontSize: '13px',
-          }}
-        >
-          {uploadError}
+      {/* 2-Column Studio Grid */}
+      <div className="upload-studio-grid">
+        {/* LEFT COLUMN: DropZone + File Card + Error */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
+          <div
+            style={{
+              padding: '18px',
+              borderRadius: '16px',
+              background: 'var(--color-surface)',
+              backdropFilter: 'blur(4px)',
+              border: '1px solid var(--color-border)',
+            }}
+          >
+            <DropZone onFileSelect={setFile} disabled={isUploading} />
+          </div>
+
+          {file && (
+            <div
+              style={{
+                padding: '16px',
+                borderRadius: '16px',
+                background: 'var(--color-surface)',
+                backdropFilter: 'blur(4px)',
+                border: '1px solid rgba(129, 140, 248, 0.25)',
+              }}
+            >
+              <FileCard
+                file={file}
+                onRemove={() => setFile(null)}
+                onUpload={handleUpload}
+                isUploading={isUploading}
+              />
+              <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--color-divider)' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12.5px', color: 'var(--color-text-secondary)' }}>
+                  <input
+                    type="checkbox"
+                    checked={forceReanalyze}
+                    onChange={(e) => setForceReanalyze(e.target.checked)}
+                    style={{ cursor: 'pointer', accentColor: 'var(--color-primary)' }}
+                  />
+                  <span>Force fresh re-analysis (bypass instant audio fingerprint cache)</span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {uploadError && (
+            <div
+              style={{
+                padding: '12px 16px',
+                borderRadius: '12px',
+                backgroundColor: 'var(--error-bg)',
+                color: 'var(--error-fg)',
+                border: '1px solid var(--error-border)',
+                fontSize: '13px',
+              }}
+            >
+              {uploadError}
+            </div>
+          )}
         </div>
-      )}
 
-      <div
-        style={{
-          marginTop: '32px',
-          padding: '16px',
-          borderRadius: '12px',
-          backgroundColor: 'var(--color-surface-sunken)',
-          display: 'flex',
-          gap: '12px',
-          alignItems: 'flex-start',
-        }}
-      >
-        <ShieldCheck size={20} color="var(--color-primary)" style={{ flexShrink: 0, marginTop: '2px' }} />
-        <div style={{ fontSize: '12px', color: 'var(--color-text-tertiary)', lineHeight: 1.5 }}>
-          <strong>Zero-Cost & Local Privacy Guarantee:</strong> Audio processing is executed 100% locally on your machine
-          using automated speech and 2-layer voice-tone processing. No audio or transcript data is shared publicly.
+        {/* RIGHT COLUMN: Profile, Dialect Mode, Cache & Privacy */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', minWidth: 0 }}>
+          {/* Active Profile Card */}
+          <div
+            style={{
+              padding: '16px 18px',
+              backgroundColor: 'var(--color-surface)',
+              backdropFilter: 'blur(4px)',
+              borderRadius: '16px',
+              border: '1px solid var(--color-border)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Sliders size={15} color="#A5B4FC" />
+                <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#F8FAFC' }}>Audit Profile</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/app/settings')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  color: '#38BDF8',
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                <Settings2 size={12} />
+                Configure
+              </button>
+            </div>
+            {settingsInfo ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '12.5px', color: 'var(--color-text-secondary)' }}>
+                  Profile <strong style={{ color: '#F8FAFC' }}>v{settingsInfo.version}</strong> · {settingsInfo.criteriaCount} criteria
+                </span>
+                <span
+                  style={{
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    backgroundColor: 'var(--color-primary-subtle)',
+                    border: '1px solid var(--color-primary-border)',
+                    color: '#C7D2FE',
+                    fontWeight: 700,
+                    fontSize: '11px',
+                    textTransform: 'capitalize',
+                  }}
+                >
+                  {settingsInfo.sensitivity} Sensitivity
+                </span>
+              </div>
+            ) : (
+              <span style={{ fontSize: '12px', color: 'var(--color-text-tertiary)' }}>Loading active profile...</span>
+            )}
+          </div>
+
+          {/* Transcription Language / Dialect Selector */}
+          <div
+            style={{
+              padding: '16px 18px',
+              backgroundColor: 'var(--color-surface)',
+              backdropFilter: 'blur(4px)',
+              borderRadius: '16px',
+              border: '1px solid var(--color-border)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Sparkles size={15} color="#38BDF8" />
+                <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#F8FAFC' }}>
+                  Transcription Mode
+                </span>
+              </div>
+              <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)' }}>Output dialect</span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+              {[
+                { id: 'hinglish', label: '🌟 Hinglish', desc: 'Roman Hindi' },
+                { id: 'english', label: '🇬🇧 English', desc: 'Translated' },
+                { id: 'hindi', label: '🇮🇳 हिंदी', desc: 'Devanagari' },
+                { id: 'auto', label: '🌐 Auto', desc: 'Auto Detect' },
+              ].map((item) => {
+                const active = languageMode === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setLanguageMode(item.id as any)}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      border: active ? '1.5px solid #818CF8' : '1px solid var(--color-border)',
+                      backgroundColor: active ? 'rgba(99, 102, 241, 0.16)' : 'rgba(255, 255, 255, 0.03)',
+                      color: active ? '#E0E7FF' : 'var(--color-text-secondary)',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: '12.5px' }}>{item.label}</div>
+                    <div style={{ fontSize: '11px', color: active ? '#A5B4FC' : '#64748B', marginTop: '2px' }}>
+                      {item.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Cache & Privacy Card */}
+          <div
+            style={{
+              padding: '16px 18px',
+              backgroundColor: 'var(--color-surface)',
+              backdropFilter: 'blur(4px)',
+              borderRadius: '16px',
+              border: '1px solid var(--color-border)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Database size={15} color="#94A3B8" />
+                <span style={{ fontSize: '13px', fontWeight: 700, color: '#F8FAFC' }}>Fingerprint Cache</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleClearCache}
+                disabled={isClearingCache || isUploading}
+                className="results-action-btn"
+                style={{ padding: '5px 10px', fontSize: '11.5px', opacity: isClearingCache || isUploading ? 0.6 : 1 }}
+              >
+                <Trash2 size={13} />
+                {isClearingCache ? 'Clearing...' : 'Clear Cache'}
+              </button>
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--color-text-tertiary)', lineHeight: 1.45 }}>
+              {cacheMessage ? (
+                <span style={{ color: '#A5B4FC', fontWeight: 500 }}>{cacheMessage}</span>
+              ) : (
+                <span>Duplicate audio files reuse cached verdicts unless cleared or forced.</span>
+              )}
+            </div>
+
+            <div
+              style={{
+                paddingTop: '10px',
+                borderTop: '1px solid var(--color-divider)',
+                display: 'flex',
+                gap: '10px',
+                alignItems: 'flex-start',
+              }}
+            >
+              <ShieldCheck size={17} color="#34D399" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <div style={{ fontSize: '11.5px', color: 'var(--color-text-tertiary)', lineHeight: 1.45 }}>
+                <strong style={{ color: '#CBD5E1' }}>Private Processing:</strong> Audio &amp; transcripts remain isolated inside your workspace.
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

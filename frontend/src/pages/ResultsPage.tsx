@@ -17,8 +17,12 @@ import {
   Clock, 
   HardDrive,
   RotateCcw,
-  Workflow
+  Workflow,
+  MessageSquareText,
+  Activity,
+  ListChecks
 } from 'lucide-react';
+import './ResultsPage.css';
 
 export const ResultsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -37,6 +41,7 @@ export const ResultsPage: React.FC = () => {
   const [autoScroll, setAutoScroll] = useState<boolean>(true);
   const [, setIsPlaying] = useState<boolean>(false);
   const [isSwapModalOpen, setIsSwapModalOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'transcript' | 'diagnostics' | 'coaching'>('transcript');
 
   const audioPlayerRef = useRef<AudioPlayerRef | null>(null);
   const prevActiveIdRef = useRef<string | null>(null);
@@ -228,157 +233,92 @@ export const ResultsPage: React.FC = () => {
   const sizeMb = (callDetail.size_bytes / (1024 * 1024)).toFixed(1);
 
   return (
-    <div>
-      {/* Top Header */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '16px',
-          marginBottom: '24px',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <button
-              type="button"
-              onClick={() => navigate('/app/history')}
-              style={{
-                background: 'none',
-                border: 'none',
-                padding: '4px',
-                cursor: 'pointer',
-                color: 'var(--color-text-tertiary)',
-              }}
-              title="Back to History"
-            >
-              <ArrowLeft size={18} />
-            </button>
-            <h1 style={{ fontSize: '22px', fontWeight: 800, margin: 0, color: 'var(--color-text-primary)' }}>
-              {callDetail.name}
-            </h1>
+    <div className="results-dark-scope" style={{ paddingBottom: '28px' }}>
+      {/* Executive Hero Header Card */}
+      <div className="results-hero-card">
+        <div className="results-header" style={{ marginBottom: 0 }}>
+          <div className="results-title-group">
+            <div className="results-title-row">
+              <button
+                type="button"
+                onClick={() => navigate('/app/history')}
+                className="results-back-btn"
+                title="Back to History"
+                aria-label="Back to History"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <h1 className="results-title" title={callDetail.name}>
+                {callDetail.name}
+              </h1>
+              {analysis?.verdict && (
+                <span className="results-verdict-pill" data-verdict={analysis.verdict}>
+                  {analysis.verdict}
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '12px', color: 'var(--color-text-tertiary)', paddingLeft: '42px', flexWrap: 'wrap' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Clock size={13} /> {durationSec}s duration
+              </span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <HardDrive size={13} /> {sizeMb} MB
+              </span>
+              <span style={{ fontFamily: 'monospace', color: '#CBD5E1' }}>ID: {callDetail.id.slice(0, 8)}</span>
+            </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', fontSize: '12px', color: 'var(--color-text-tertiary)' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <Clock size={13} /> {durationSec}s duration
-            </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <HardDrive size={13} /> {sizeMb} MB
-            </span>
-            <span>ID: {callDetail.id.slice(0, 8)}</span>
-          </div>
-        </div>
 
-        {/* Action Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          {/* Action Buttons */}
+          <div className="results-actions">
           <button
             type="button"
             onClick={() => navigate(`/app/calls/${id}/processing`)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)',
-              backgroundColor: 'var(--color-surface)',
-              color: 'var(--color-text-primary)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
+            className="results-action-btn"
             title="View live audit pipeline graph and processing details"
           >
-            <Workflow size={15} color="var(--color-primary)" />
+            <Workflow size={14} color="var(--color-primary)" />
             Pipeline
           </button>
 
           <button
             type="button"
             onClick={handleReanalyze}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)',
-              backgroundColor: 'var(--color-surface)',
-              color: 'var(--color-text-primary)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
+            className="results-action-btn"
             title="Re-run transcription and analysis with deep audio enhancements"
           >
-            <RotateCcw size={15} color="var(--color-primary)" />
+            <RotateCcw size={14} color="var(--color-primary)" />
             Re-analyze
           </button>
 
           <button
             type="button"
             onClick={() => handleExport('markdown')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)',
-              backgroundColor: 'var(--color-surface)',
-              color: 'var(--color-text-primary)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
+            className="results-action-btn"
+            title="Export report as Markdown"
           >
-            <FileText size={15} color="var(--color-primary)" />
-            Export Markdown
+            <FileText size={14} color="var(--color-primary)" />
+            Markdown
           </button>
 
           <button
             type="button"
             onClick={() => handleExport('json')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)',
-              backgroundColor: 'var(--color-surface)',
-              color: 'var(--color-text-primary)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
+            className="results-action-btn"
+            title="Export report as JSON"
           >
-            <Download size={15} color="var(--color-primary)" />
-            Export JSON
+            <Download size={14} color="var(--color-primary)" />
+            JSON
           </button>
 
           <button
             type="button"
             onClick={handleDelete}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: '1px solid var(--error-border)',
-              backgroundColor: 'var(--error-bg)',
-              color: 'var(--error-fg)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
+            className="results-action-btn results-action-btn--danger"
           >
-            <Trash2 size={15} />
+            <Trash2 size={14} />
             Delete
           </button>
+          </div>
         </div>
       </div>
 
@@ -424,87 +364,173 @@ export const ResultsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Synchronized Audio Player */}
-      <div style={{ marginBottom: '24px' }}>
-        <AudioPlayer
-          ref={audioPlayerRef}
-          callId={id!}
-          durationMs={callDetail?.duration_ms}
-          onTimeUpdate={handleTimeUpdate}
-          onPlayStateChange={setIsPlaying}
-          autoScroll={autoScroll}
-          onToggleAutoScroll={() => setAutoScroll((prev) => !prev)}
-        />
-      </div>
-
-      {/* Verdict Card */}
-      {analysis && (
-        <div style={{ marginBottom: '24px' }}>
-          <VerdictCard
-            verdict={analysis.verdict}
-            confidenceLevel={analysis.confidence?.level || 'low'}
-            explanation={analysis.explanation || 'No explanation available.'}
-            repLabel={analysis.sales_rep?.label}
-            limitedEvidenceReason={analysis.limited_evidence_reason}
-            settingsSnapshot={analysis.settings_snapshot}
-          />
-          <AuditorFeedbackCard
+      {/* Executive Summary Bento Row */}
+      <div className="results-bento-top">
+        <div className="results-bento-col">
+          <AudioPlayer
+            ref={audioPlayerRef}
             callId={id!}
-            analysisId={analysis.id}
-            currentVerdict={analysis.verdict || 'GREEN'}
-            calibratedModel={analysis.calibrated_model}
+            durationMs={callDetail?.duration_ms}
+            onTimeUpdate={handleTimeUpdate}
+            onPlayStateChange={setIsPlaying}
+            autoScroll={autoScroll}
+            onToggleAutoScroll={() => setAutoScroll((prev) => !prev)}
           />
-          {report && <AudioQualityReportCard report={report} />}
-        </div>
-      )}
 
-      {/* Main Analysis & Transcript Grid */}
-      <div
-        className="results-grid"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: '24px',
-          alignItems: 'start',
-        }}
-      >
-        {/* Left Column: Evidence & Action Items */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
           {analysis && (
-            <>
-              <EvidencePanel
-                evidence={analysis.evidence || []}
-                onSelectEvidence={handleSelectEvidenceOrAction}
-                selectedUtteranceId={highlightedUtteranceId}
-              />
-              <ActionItemsPanel
-                actionItems={analysis.action_items || []}
-                coachingRecommendations={analysis.coaching_recommendations || []}
-                onSelectAction={handleSelectEvidenceOrAction}
-                selectedUtteranceId={highlightedUtteranceId}
-              />
-            </>
+            <VerdictCard
+              verdict={analysis.verdict}
+              confidenceLevel={analysis.confidence?.level || 'low'}
+              explanation={analysis.explanation || 'No explanation available.'}
+              repLabel={analysis.sales_rep?.label}
+              limitedEvidenceReason={analysis.limited_evidence_reason}
+              settingsSnapshot={analysis.settings_snapshot}
+            />
           )}
         </div>
 
-        {/* Right Column: Full Transcript */}
-        <div>
-          {transcript && (
-            <TranscriptViewer
-              utterances={transcript.utterances || []}
-              speakers={transcript.speakers || []}
-              highlightedUtteranceId={highlightedUtteranceId}
-              activeQuote={activeQuote}
-              activeUtteranceId={activeUtteranceId}
-              onChangeRolesClick={() => setIsSwapModalOpen(true)}
-              onSeekToUtterance={handleSeekToUtterance}
-              onPlayFromTimestamp={handlePlayFromTimestamp}
-              autoScroll={autoScroll}
-              onToggleAutoScroll={() => setAutoScroll((prev) => !prev)}
+        <div className="results-bento-col">
+          {analysis && (
+            <AuditorFeedbackCard
+              callId={id!}
+              analysisId={analysis.id}
+              currentVerdict={analysis.verdict || 'GREEN'}
+              calibratedModel={analysis.calibrated_model}
             />
           )}
         </div>
       </div>
+
+      {/* Interactive Tabbed Intelligence Workspace */}
+      <div className="results-tabs-bar">
+        <div className="results-tabs-group" role="tablist" aria-label="Call report sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'transcript'}
+            data-active={activeTab === 'transcript'}
+            className="results-tab-btn"
+            onClick={() => setActiveTab('transcript')}
+          >
+            <MessageSquareText size={14} />
+            <span>Transcript &amp; Evidence</span>
+            <span className="results-tab-count">{transcript?.utterances?.length || 0}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'coaching'}
+            data-active={activeTab === 'coaching'}
+            className="results-tab-btn"
+            onClick={() => setActiveTab('coaching')}
+          >
+            <ListChecks size={14} />
+            <span>Action Items &amp; Coaching</span>
+            <span className="results-tab-count">
+              {(analysis?.action_items?.length || 0) + (analysis?.coaching_recommendations?.length || 0)}
+            </span>
+          </button>
+
+          {report && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'diagnostics'}
+              data-active={activeTab === 'diagnostics'}
+              className="results-tab-btn"
+              onClick={() => setActiveTab('diagnostics')}
+            >
+              <Activity size={14} />
+              <span>Signal &amp; Audio Diagnostics</span>
+              <span className="results-tab-count">
+                {report.audio_rectification?.measured_rms_gain_db != null
+                  ? `${report.audio_rectification.measured_rms_gain_db} dBFS`
+                  : 'Ready'}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Tab Content */}
+      {activeTab === 'transcript' && (
+        <div
+          key="tab-transcript"
+          className="results-grid results-animate-in"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.15fr)',
+            gap: '18px',
+            alignItems: 'start',
+          }}
+        >
+          {/* Left Column: Evidence & Quick Action Summary */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px', minWidth: 0 }}>
+            {analysis && (
+              <>
+                <EvidencePanel
+                  evidence={analysis.evidence || []}
+                  onSelectEvidence={handleSelectEvidenceOrAction}
+                  selectedUtteranceId={highlightedUtteranceId}
+                />
+                <ActionItemsPanel
+                  actionItems={analysis.action_items || []}
+                  coachingRecommendations={analysis.coaching_recommendations || []}
+                  onSelectAction={handleSelectEvidenceOrAction}
+                  selectedUtteranceId={highlightedUtteranceId}
+                />
+              </>
+            )}
+          </div>
+
+          {/* Right Column: Full Transcript */}
+          <div style={{ minWidth: 0 }}>
+            {transcript && (
+              <TranscriptViewer
+                utterances={transcript.utterances || []}
+                speakers={transcript.speakers || []}
+                highlightedUtteranceId={highlightedUtteranceId}
+                activeQuote={activeQuote}
+                activeUtteranceId={activeUtteranceId}
+                onChangeRolesClick={() => setIsSwapModalOpen(true)}
+                onSeekToUtterance={handleSeekToUtterance}
+                onPlayFromTimestamp={handlePlayFromTimestamp}
+                autoScroll={autoScroll}
+                onToggleAutoScroll={() => setAutoScroll((prev) => !prev)}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'coaching' && analysis && (
+        <div key="tab-coaching" className="results-animate-in" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <ActionItemsPanel
+            actionItems={analysis.action_items || []}
+            coachingRecommendations={analysis.coaching_recommendations || []}
+            onSelectAction={(uttId, quote) => {
+              handleSelectEvidenceOrAction(uttId, quote);
+              setActiveTab('transcript');
+            }}
+            selectedUtteranceId={highlightedUtteranceId}
+          />
+          <EvidencePanel
+            evidence={analysis.evidence || []}
+            onSelectEvidence={(uttId, quote) => {
+              handleSelectEvidenceOrAction(uttId, quote);
+              setActiveTab('transcript');
+            }}
+            selectedUtteranceId={highlightedUtteranceId}
+          />
+        </div>
+      )}
+
+      {activeTab === 'diagnostics' && report && (
+        <div key="tab-diagnostics" className="results-animate-in">
+          <AudioQualityReportCard report={report} />
+        </div>
+      )}
 
       {/* Speaker Swap Modal */}
       {transcript && (
