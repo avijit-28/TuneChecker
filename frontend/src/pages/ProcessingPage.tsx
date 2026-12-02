@@ -170,6 +170,13 @@ function formatHMS(sec: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
+function parseUtcMs(iso?: string | null): number | null {
+  if (!iso) return null;
+  const d = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : `${iso}Z`);
+  const t = d.getTime();
+  return Number.isNaN(t) ? null : t;
+}
+
 function formatLogTime(iso?: string | null): string {
   if (!iso) return '--:--:--';
   const d = new Date(iso.endsWith('Z') ? iso : `${iso}Z`);
@@ -267,14 +274,50 @@ export const ProcessingPage: React.FC = () => {
     };
   }, [id, statusData]);
 
-  // Live elapsed timer while in progress
+  // Compute & live-tick elapsed seconds from real stage/call timestamps
   useEffect(() => {
-    if (!statusData || statusData.status_group !== 'in_progress') return;
-    const tick = setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(tick);
-  }, [statusData?.status_group]);
+    if (!statusData) return;
+
+    const startTimes = [
+      parseUtcMs(statusData.started_at),
+      ...statusData.stages.map((s) => parseUtcMs(s.started_at)),
+    ].filter((t): t is number => t !== null);
+
+    const endTimes = statusData.stages
+      .map((s) => parseUtcMs(s.finished_at) ?? parseUtcMs(s.started_at))
+      .filter((t): t is number => t !== null);
+
+    const earliest = startTimes.length > 0 ? Math.min(...startTimes) : null;
+
+    if (statusData.status_group === 'in_progress') {
+      const updateLive = () => {
+        if (earliest !== null) {
+          setElapsedSec(Math.max(0, Math.floor((Date.now() - earliest) / 1000)));
+        } else {
+          setElapsedSec((prev) => prev + 1);
+        }
+      };
+      updateLive();
+      const tick = setInterval(updateLive, 1000);
+      return () => clearInterval(tick);
+    }
+
+    // Completed or failed: sum stage durations or span between earliest start and latest finish
+    let totalMs = 0;
+    for (const s of statusData.stages) {
+      const sStart = parseUtcMs(s.started_at);
+      const sEnd = parseUtcMs(s.finished_at);
+      if (sStart !== null && sEnd !== null && sEnd >= sStart) {
+        totalMs += sEnd - sStart;
+      }
+    }
+    if (totalMs <= 0 && earliest !== null && endTimes.length > 0) {
+      totalMs = Math.max(0, Math.max(...endTimes) - earliest);
+    }
+    if (totalMs > 0) {
+      setElapsedSec(Math.max(1, Math.round(totalMs / 1000)));
+    }
+  }, [statusData]);
 
   const handleRetry = async (stageName: string) => {
     if (!id) return;
