@@ -1,0 +1,54 @@
+name: Sync Backend to Hugging Face Space
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/sync-hf-space.yml"
+  workflow_dispatch:
+
+jobs:
+  sync-to-hf:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GitHub repository
+        uses: actions/checkout@v4
+
+      - name: Clone Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "ERROR: HF_TOKEN secret is not set in GitHub repository secrets."
+            exit 1
+          fi
+          git clone "https://avijit28:${HF_TOKEN}@huggingface.co/spaces/avijit28/tunechecker-api" hf-space
+
+      - name: Sync backend files to Space
+        run: |
+          rsync -av --delete \
+            --exclude '__pycache__/' \
+            --exclude '.pytest_cache/' \
+            --exclude '*.pyc' \
+            backend/app/ hf-space/app/
+
+          if [ -d "backend/alembic" ]; then
+            rsync -av --delete backend/alembic/ hf-space/alembic/
+          fi
+
+          cp -f backend/requirements.txt hf-space/requirements.txt
+
+      - name: Commit and push to Hugging Face Space
+        run: |
+          cd hf-space
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No backend changes to sync."
+          else
+            git commit -m "Sync backend from GitHub (${{ github.sha }})"
+            git push origin main
+          fi
