@@ -62,7 +62,7 @@ export const UploadPage: React.FC = () => {
       }
 
       const data = await response.json();
-      navigate(`/calls/${data.id}/processing`);
+      navigate(`/app/calls/${data.id}/processing`);
     } catch (err: any) {
       setUploadError(err.message || 'An error occurred during upload.');
       setIsUploading(false);
@@ -91,7 +91,7 @@ export const UploadPage: React.FC = () => {
   return (
     <div style={{ maxWidth: '720px', margin: '0 auto' }}>
       <div style={{ marginBottom: '28px' }}>
-        <h1 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 8px 0', color: 'var(--color-text-primary)' }}>
+        <h1 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 8px 0', color: '#F8FAFC' }}>
           Upload Sales Call Recording
         </h1>
         <p style={{ margin: 0, fontSize: '14px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>

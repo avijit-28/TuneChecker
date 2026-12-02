@@ -211,6 +211,11 @@ async def register(payload: RegisterRequest) -> Token:
         logger.warning("Postgres register fallback to memory: %s", exc)
 
     if not user_id:
+        if email in DEMO_USERS:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists.",
+            )
         import uuid
         user_id = f"usr-{uuid.uuid4().hex[:12]}"
 

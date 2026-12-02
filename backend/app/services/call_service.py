@@ -273,8 +273,50 @@ class CallService:
         order_col = Call.created_at.desc() if sort == "newest" else Call.created_at.asc()
         query = query.order_by(order_col, Call.id.desc())
 
-        total = query.count()
         offset = (page - 1) * page_size
+
+        if tone:
+            # Build latest verdict map in one query so tone filtering happens BEFORE pagination
+            verdict_map: dict[str, Optional[str]] = {}
+            all_analyses = (
+                db.query(Analysis.call_id, Analysis.verdict, Analysis.run_number)
+                .order_by(Analysis.call_id, Analysis.run_number.desc())
+                .all()
+            )
+            for cid, verdict, _ in all_analyses:
+                if cid not in verdict_map:
+                    verdict_map[cid] = verdict
+
+            tone_upper = tone.upper()
+            all_calls = query.all()
+            filtered_rows: list[tuple[Call, Optional[str]]] = []
+            for c in all_calls:
+                call_tone = verdict_map.get(c.id)
+                if tone == "none" and call_tone is not None:
+                    continue
+                if tone_upper in ("RED", "GREEN", "NEEDS_REVIEW") and call_tone != tone_upper:
+                    continue
+                filtered_rows.append((c, call_tone))
+
+            total = len(filtered_rows)
+            page_rows = filtered_rows[offset : offset + page_size]
+            items = [
+                {
+                    "id": c.id,
+                    "name": c.original_filename,
+                    "status": c.status,
+                    "status_group": get_status_group(c.status),
+                    "tone": call_tone,
+                    "duration_ms": c.duration_ms,
+                    "size_bytes": c.size_bytes,
+                    "is_synthetic": bool(c.is_synthetic),
+                    "created_at": c.created_at,
+                }
+                for c, call_tone in page_rows
+            ]
+            return items, total
+
+        total = query.count()
         calls = query.offset(offset).limit(page_size).all()
 
         items = []
@@ -286,13 +328,6 @@ class CallService:
                 .first()
             )
             call_tone = latest_analysis.verdict if latest_analysis else None
-
-            if tone:
-                tone_upper = tone.upper()
-                if tone == "none" and call_tone is not None:
-                    continue
-                elif tone_upper in ("RED", "GREEN", "NEEDS_REVIEW") and call_tone != tone_upper:
-                    continue
 
             items.append({
                 "id": c.id,

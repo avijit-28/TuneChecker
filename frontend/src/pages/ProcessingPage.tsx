@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Stepper } from '../components/processing/Stepper';
 import type { StageInfo } from '../components/processing/Stepper';
+import { Pipeline, type PipelineStep, type PipelineEdge, type PipelineNodeStatus } from '../components/Pipeline/Pipeline';
+import AnimatedList, { type AnimatedListItem } from '../components/AnimatedList/AnimatedList';
 import { apiRequest } from '../api/client';
 import {
   AlertOctagon,
@@ -18,6 +19,13 @@ import {
   Info,
   Terminal,
   Headphones,
+  MessageSquareText,
+  RotateCcw,
+  Workflow,
+  AudioWaveform,
+  Mic,
+  Users,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface CallStatusData {
@@ -41,9 +49,110 @@ interface CallStatusData {
   } | null;
 }
 
+interface TranscriptUtterance {
+  id?: string | number;
+  speaker?: string;
+  speaker_label?: string;
+  text: string;
+  start_ms?: number;
+  end_ms?: number;
+}
+
+interface TranscriptSpeaker {
+  label: string;
+  role: string;
+}
+
 const WAVEFORM_BARS = [
   24, 42, 65, 38, 82, 54, 70, 92, 48, 60, 88, 35, 76, 62, 95, 50, 40, 74, 86, 44,
   58, 78, 34, 68, 90, 52, 62, 46, 80, 56, 42, 70, 36, 64, 48, 30,
+];
+
+const FROSTED_CARD: React.CSSProperties = {
+  background: 'rgba(12, 12, 20, 0.50)',
+  backdropFilter: 'blur(2px)',
+  WebkitBackdropFilter: 'blur(2px)',
+  border: '1px solid rgba(255, 255, 255, 0.08)',
+  borderRadius: '16px',
+};
+
+const STAGE_META: Record<string, { label: string; description: string; icon: React.ReactNode; column?: number }> = {
+  validation: {
+    label: 'Validation',
+    description: 'Audio format & limits check',
+    icon: <AudioWaveform size={14} />,
+    column: 0,
+  },
+  audio_prep: {
+    label: 'Audio Prep',
+    description: '16kHz mono WAV & VAD',
+    icon: <AudioWaveform size={14} />,
+    column: 0,
+  },
+  transcription: {
+    label: 'Transcription',
+    description: 'Whisper Hinglish / EN',
+    icon: <Mic size={14} />,
+    column: 1,
+  },
+  speaker_identification: {
+    label: 'Speaker ID',
+    description: 'Rep & customer diarization',
+    icon: <Users size={14} />,
+    column: 2,
+  },
+  diarization: {
+    label: 'Diarization',
+    description: 'Speaker separation',
+    icon: <Users size={14} />,
+    column: 2,
+  },
+  acoustics: {
+    label: 'Voice Acoustics',
+    description: 'Pitch, jitter & energy',
+    icon: <Headphones size={14} />,
+    column: 2,
+  },
+  tone_analysis: {
+    label: 'Tone Audit',
+    description: 'LLM + Verbatim spans',
+    icon: <ShieldCheck size={14} />,
+    column: 2,
+  },
+  evidence_extraction: {
+    label: 'Evidence Extraction',
+    description: 'Exact quote span matching',
+    icon: <MessageSquareText size={14} />,
+    column: 3,
+  },
+  action_items: {
+    label: 'Action Items',
+    description: 'Follow-ups & commitments',
+    icon: <Sparkles size={14} />,
+    column: 3,
+  },
+  completion: {
+    label: 'Completion',
+    description: 'Final verdict & audit report',
+    icon: <CheckCircle2 size={14} />,
+    column: 4,
+  },
+};
+
+const DAG_EDGES: PipelineEdge[] = [
+  ['validation', 'transcription'],
+  ['audio_prep', 'transcription'],
+  ['transcription', 'speaker_identification'],
+  ['transcription', 'diarization'],
+  ['transcription', 'tone_analysis'],
+  ['transcription', 'acoustics'],
+  ['speaker_identification', 'action_items'],
+  ['diarization', 'action_items'],
+  ['tone_analysis', 'evidence_extraction'],
+  ['tone_analysis', 'action_items'],
+  ['acoustics', 'evidence_extraction'],
+  ['evidence_extraction', 'completion'],
+  ['action_items', 'completion'],
 ];
 
 function formatTimeSec(sec: number): string {
@@ -68,14 +177,26 @@ function formatLogTime(iso?: string | null): string {
   return d.toTimeString().slice(0, 8);
 }
 
+function mapStageStatus(status: string): PipelineNodeStatus {
+  if (status === 'succeeded') return 'completed';
+  if (status === 'running') return 'in_progress';
+  if (status === 'failed') return 'failed';
+  return 'pending';
+}
+
 export const ProcessingPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
   const [statusData, setStatusData] = useState<CallStatusData | null>(null);
+  const [utterances, setUtterances] = useState<TranscriptUtterance[]>([]);
+  const [speakers, setSpeakers] = useState<TranscriptSpeaker[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+
+  // Track whether this session actually observed in-progress execution
+  const wasInProgressRef = useRef(false);
 
   // Audio playback state
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -89,28 +210,27 @@ export const ProcessingPage: React.FC = () => {
     if (!id) return;
 
     let isMounted = true;
-    let timerId: any = null;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
 
     const pollStatus = async () => {
       try {
         const data = await apiRequest<CallStatusData>(`/calls/${id}/status`);
         if (!isMounted) return;
-
         setStatusData(data);
-
-        if (data.status === 'complete' || (data.status === 'partial' && !data.failure)) {
-          setTimeout(() => {
-            navigate(`/calls/${id}`);
-          }, 1000);
-          return;
-        }
+        setError(null);
 
         if (data.status_group === 'in_progress') {
+          wasInProgressRef.current = true;
           timerId = setTimeout(pollStatus, 2000);
+        } else if ((data.status === 'complete' || data.status === 'partial') && wasInProgressRef.current) {
+          timerId = setTimeout(() => {
+            if (isMounted) navigate(`/app/calls/${id}`, { replace: true });
+          }, 1500);
         }
       } catch (err: any) {
         if (!isMounted) return;
-        setError(err.message || 'Failed to poll processing status.');
+        setError(err?.message || 'Failed to check call status');
+        timerId = setTimeout(pollStatus, 4000);
       }
     };
 
@@ -121,6 +241,31 @@ export const ProcessingPage: React.FC = () => {
       if (timerId) clearTimeout(timerId);
     };
   }, [id, navigate]);
+
+  // Fetch transcript utterances when transcription is running or done
+  useEffect(() => {
+    if (!id || !statusData) return;
+    const txStage = statusData.stages.find((s) => s.stage === 'transcription');
+    if (!txStage || (txStage.status !== 'succeeded' && txStage.status !== 'running' && statusData.status !== 'complete')) {
+      return;
+    }
+
+    let cancelled = false;
+    apiRequest<{ utterances?: TranscriptUtterance[]; speakers?: TranscriptSpeaker[] }>(`/calls/${id}/transcript`)
+      .then((res) => {
+        if (!cancelled) {
+          if (Array.isArray(res?.utterances)) setUtterances(res.utterances);
+          if (Array.isArray(res?.speakers)) setSpeakers(res.speakers);
+        }
+      })
+      .catch(() => {
+        // Transcript may not be committed yet while stage is running
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id, statusData]);
 
   // Live elapsed timer while in progress
   useEffect(() => {
@@ -185,12 +330,46 @@ export const ProcessingPage: React.FC = () => {
     return dot >= 0 ? name.slice(dot + 1).toUpperCase() : 'AUDIO';
   }, [statusData?.filename]);
 
+  const pipelineSteps: PipelineStep[] = useMemo(() => {
+    if (!statusData) return [];
+    return statusData.stages.map((st, idx) => {
+      const meta = STAGE_META[st.stage] || {
+        label: st.stage.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        description: st.message || 'Pipeline stage',
+        icon: <Workflow size={14} />,
+        column: idx,
+      };
+      const metric =
+        st.status === 'succeeded'
+          ? '100%'
+          : st.status === 'running'
+          ? 'Active'
+          : st.status === 'failed'
+          ? 'Error'
+          : 'Waiting';
+      return {
+        id: st.stage,
+        label: meta.label,
+        description: st.message || meta.description,
+        status: mapStageStatus(st.status),
+        metric,
+        icon: meta.icon,
+        column: meta.column,
+      };
+    });
+  }, [statusData]);
+
+  const pipelineEdges: PipelineEdge[] = useMemo(() => {
+    const ids = new Set(pipelineSteps.map((s) => s.id));
+    return DAG_EDGES.filter(([from, to]) => ids.has(from) && ids.has(to));
+  }, [pipelineSteps]);
+
   const liveLogs = useMemo(() => {
     if (!statusData) return [];
     const entries: { time: string; text: string; tone: 'success' | 'active' | 'error' }[] = [
       {
         time: formatLogTime(statusData.started_at),
-        text: 'File uploaded successfully.',
+        text: 'File uploaded & queued for 2-layer audit.',
         tone: 'success',
       },
     ];
@@ -198,19 +377,19 @@ export const ProcessingPage: React.FC = () => {
       if (st.status === 'succeeded') {
         entries.push({
           time: formatLogTime(st.finished_at || st.started_at),
-          text: st.message || `${st.stage.replace('_', ' ')} completed.`,
+          text: st.message || `${st.stage.replace(/_/g, ' ')} completed.`,
           tone: 'success',
         });
       } else if (st.status === 'running') {
         entries.push({
           time: formatLogTime(st.started_at),
-          text: statusData.current_activity || `Running ${st.stage.replace('_', ' ')}...`,
+          text: statusData.current_activity || `Running ${st.stage.replace(/_/g, ' ')}...`,
           tone: 'active',
         });
       } else if (st.status === 'failed') {
         entries.push({
           time: formatLogTime(st.finished_at || st.started_at),
-          text: st.message || `${st.stage.replace('_', ' ')} failed.`,
+          text: st.message || `${st.stage.replace(/_/g, ' ')} failed.`,
           tone: 'error',
         });
       }
@@ -218,8 +397,79 @@ export const ProcessingPage: React.FC = () => {
     return entries.slice(-6);
   }, [statusData]);
 
+  const transcriptFeedItems: AnimatedListItem[] = useMemo(() => {
+    if (utterances.length > 0) {
+      const roleMap: Record<string, string> = {};
+      speakers.forEach((s) => {
+        roleMap[s.label] = s.role;
+      });
+
+      return utterances.map((u, idx) => {
+        const rawSpeaker = u.speaker_label || u.speaker || `Speaker ${(idx % 2) + 1}`;
+        const assignedRole = (roleMap[rawSpeaker] || '').toLowerCase();
+        const speakerLabel = rawSpeaker.toUpperCase();
+        const isRep =
+          assignedRole.includes('rep') ||
+          speakerLabel.includes('REP') ||
+          speakerLabel.includes('AGENT') ||
+          speakerLabel === 'SPEAKER_00' ||
+          speakerLabel === 'SPEAKER A' ||
+          speakerLabel === 'SPEAKER_A';
+        const displaySpeakerName = isRep
+          ? `Sales Rep (Speaker ${rawSpeaker})`
+          : `Customer (Speaker ${rawSpeaker})`;
+        return {
+          id: u.id ?? `utt-${idx}`,
+          icon: (
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 700,
+                padding: '2px 6px',
+                borderRadius: '6px',
+                backgroundColor: isRep ? 'rgba(99, 102, 241, 0.22)' : 'rgba(16, 185, 129, 0.2)',
+                color: isRep ? '#A5B4FC' : '#6EE7B7',
+                border: `1px solid ${isRep ? 'rgba(129, 140, 248, 0.3)' : 'rgba(52, 211, 153, 0.3)'}`,
+              }}
+            >
+              {isRep ? 'REP' : 'CUST'}
+            </span>
+          ),
+          title: displaySpeakerName,
+          description: u.text,
+          meta: u.start_ms != null ? formatTimeSec(u.start_ms / 1000) : `#${idx + 1}`,
+        };
+      });
+    }
+
+    if (!statusData) return [];
+
+    // While transcription is still running, stream live stage telemetry cards into AnimatedList
+    return statusData.stages.map((st) => {
+      const meta = STAGE_META[st.stage];
+      const statusText =
+        st.status === 'succeeded'
+          ? 'Completed & verified'
+          : st.status === 'running'
+          ? statusData.current_activity || 'Processing audio stream...'
+          : st.status === 'failed'
+          ? st.message || 'Stage encountered an error'
+          : 'Queued in pipeline';
+
+      return {
+        id: `stage-feed-${st.stage}`,
+        icon: meta?.icon || <MessageSquareText className="w-4 h-4 text-indigo-300" />,
+        title: meta?.label || st.stage.replace(/_/g, ' '),
+        description: st.message || statusText,
+        meta: st.status === 'running' ? 'LIVE' : st.status.toUpperCase(),
+      };
+    });
+  }, [utterances, speakers, statusData]);
+
+  const failedStage = statusData?.stages.find((s) => s.status === 'failed');
+
   return (
-    <div style={{ maxWidth: '100%', margin: '0 auto' }}>
+    <div style={{ maxWidth: '100%', margin: '0 auto', paddingBottom: '28px' }}>
       {/* Top Header */}
       <div
         style={{
@@ -237,12 +487,12 @@ export const ProcessingPage: React.FC = () => {
               width: '44px',
               height: '44px',
               borderRadius: '12px',
-              background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.15), rgba(139, 92, 246, 0.15))',
-              border: '1px solid rgba(99, 102, 241, 0.25)',
+              background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(139, 92, 246, 0.2))',
+              border: '1px solid rgba(99, 102, 241, 0.35)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#6366F1',
+              color: '#A5B4FC',
               flexShrink: 0,
             }}
           >
@@ -255,7 +505,7 @@ export const ProcessingPage: React.FC = () => {
                   fontSize: '24px',
                   fontWeight: 800,
                   margin: 0,
-                  color: 'var(--color-text-primary)',
+                  color: '#F8FAFC',
                   letterSpacing: '-0.02em',
                 }}
               >
@@ -271,21 +521,21 @@ export const ProcessingPage: React.FC = () => {
                     padding: '3px 10px',
                     borderRadius: '999px',
                     backgroundColor: isComplete
-                      ? 'var(--success-bg)'
+                      ? 'rgba(16, 185, 129, 0.16)'
                       : statusData.status === 'failed'
-                      ? 'var(--error-bg)'
-                      : 'rgba(99, 102, 241, 0.12)',
+                      ? 'rgba(244, 63, 94, 0.16)'
+                      : 'rgba(99, 102, 241, 0.18)',
                     color: isComplete
-                      ? 'var(--success-fg)'
+                      ? '#34D399'
                       : statusData.status === 'failed'
-                      ? 'var(--error-fg)'
-                      : '#4F46E5',
+                      ? '#FB7185'
+                      : '#A5B4FC',
                     border: `1px solid ${
                       isComplete
-                        ? 'var(--success-border)'
+                        ? 'rgba(52, 211, 153, 0.35)'
                         : statusData.status === 'failed'
-                        ? 'var(--error-border)'
-                        : 'rgba(99, 102, 241, 0.3)'
+                        ? 'rgba(251, 113, 133, 0.35)'
+                        : 'rgba(129, 140, 248, 0.35)'
                     }`,
                   }}
                 >
@@ -297,14 +547,15 @@ export const ProcessingPage: React.FC = () => {
               style={{
                 margin: '3px 0 0 0',
                 fontSize: '12.5px',
-                color: 'var(--color-text-tertiary)',
+                color: '#94A3B8',
                 wordBreak: 'break-all',
               }}
             >
               Call ID:{' '}
               <code
                 style={{
-                  backgroundColor: 'var(--color-surface-sunken)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                  color: '#E2E8F0',
                   padding: '2px 6px',
                   borderRadius: '4px',
                 }}
@@ -315,41 +566,41 @@ export const ProcessingPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="results-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <button
             type="button"
-            onClick={() => navigate('/history')}
+            onClick={() => navigate('/app/history')}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'center',
               gap: '6px',
-              background: 'var(--color-surface)',
-              border: '1px solid var(--color-border)',
+              background: 'rgba(12, 12, 20, 0.55)',
+              backdropFilter: 'blur(2px)',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
               padding: '8px 14px',
-              borderRadius: '9px',
+              borderRadius: '10px',
               fontSize: '13px',
               fontWeight: 600,
-              color: 'var(--color-text-secondary)',
+              color: '#E2E8F0',
               cursor: 'pointer',
             }}
           >
             <ArrowLeft size={15} />
-            History
+            Back to History
           </button>
+
           {isComplete && (
             <button
               type="button"
-              onClick={() => navigate(`/calls/${id}`)}
+              onClick={() => navigate(`/app/calls/${id}`)}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                justifyContent: 'center',
                 gap: '6px',
-                background: 'linear-gradient(90deg, #5B5CE6 0%, #8B5CF6 100%)',
+                background: 'linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%)',
                 border: 'none',
                 padding: '8px 16px',
-                borderRadius: '9px',
+                borderRadius: '10px',
                 fontSize: '13px',
                 fontWeight: 600,
                 color: '#fff',
@@ -367,11 +618,11 @@ export const ProcessingPage: React.FC = () => {
         <div
           style={{
             marginBottom: '20px',
-            padding: '14px',
-            borderRadius: '10px',
-            backgroundColor: 'var(--error-bg)',
-            color: 'var(--error-fg)',
-            border: '1px solid var(--error-border)',
+            padding: '14px 16px',
+            borderRadius: '12px',
+            backgroundColor: 'rgba(244, 63, 94, 0.14)',
+            color: '#FDA4AF',
+            border: '1px solid rgba(244, 63, 94, 0.35)',
             display: 'flex',
             alignItems: 'center',
             gap: '10px',
@@ -383,29 +634,86 @@ export const ProcessingPage: React.FC = () => {
         </div>
       )}
 
+      {!statusData && !error && (
+        <div style={{ ...FROSTED_CARD, padding: '32px', textAlign: 'center', color: '#94A3B8', fontSize: '14px' }}>
+          Connecting to live audit pipeline...
+        </div>
+      )}
+
       {statusData && (
-        <div
-          className="processing-grid"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'minmax(0, 1.5fr) minmax(260px, 0.95fr)',
-            gap: '18px',
-            alignItems: 'start',
-          }}
-        >
-          {/* LEFT COLUMN: Hero Progress + Live Activity + Timeline Stepper */}
-          <div style={{ minWidth: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          {/* Full-Width Pipeline Workflow Graph Card */}
+          <div style={{ ...FROSTED_CARD, padding: '18px 20px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Workflow size={16} color="#38BDF8" />
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#F8FAFC' }}>
+                  Audit Pipeline Flow
+                </span>
+              </div>
+              <span style={{ fontSize: '11.5px', color: '#94A3B8' }}>
+                {statusData.completed_stages}/{statusData.total_stages} stages synced
+              </span>
+            </div>
+
+            <Pipeline steps={pipelineSteps} edges={pipelineEdges} />
+
+            {failedStage && (
+              <div
+                style={{
+                  marginTop: '12px',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  backgroundColor: 'rgba(244, 63, 94, 0.12)',
+                  border: '1px solid rgba(244, 63, 94, 0.3)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span style={{ fontSize: '12.5px', color: '#FDA4AF' }}>
+                  Stage <strong>{failedStage.stage.replace(/_/g, ' ')}</strong> failed: {failedStage.message || statusData.failure?.message || 'Unexpected error'}
+                </span>
+                <button
+                  type="button"
+                  disabled={isRetrying}
+                  onClick={() => handleRetry(failedStage.stage)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(251, 113, 133, 0.4)',
+                    backgroundColor: 'rgba(244, 63, 94, 0.2)',
+                    color: '#FFE4E6',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: isRetrying ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <RotateCcw size={13} />
+                  {isRetrying ? 'Retrying...' : 'Retry Stage'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div
+            className="processing-grid"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1.55fr) minmax(280px, 0.95fr)',
+              gap: '18px',
+              alignItems: 'stretch',
+            }}
+          >
+            {/* LEFT COLUMN: Hero Progress + Live Transcribed Text */}
+            <div style={{ minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             {/* Hero File & Progress Card */}
-            <div
-              style={{
-                padding: '20px 22px',
-                borderRadius: '14px',
-                background: 'linear-gradient(135deg, var(--color-surface) 0%, rgba(99, 102, 241, 0.04) 100%)',
-                border: '1px solid var(--color-border)',
-                boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
-                marginBottom: '14px',
-              }}
-            >
+            <div style={{ ...FROSTED_CARD, padding: '20px 22px' }}>
               <div
                 style={{
                   display: 'flex',
@@ -422,21 +730,22 @@ export const ProcessingPage: React.FC = () => {
                       width: '46px',
                       height: '46px',
                       borderRadius: '12px',
-                      backgroundColor: 'rgba(99, 102, 241, 0.12)',
+                      backgroundColor: 'rgba(99, 102, 241, 0.16)',
+                      border: '1px solid rgba(99, 102, 241, 0.3)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       flexShrink: 0,
                     }}
                   >
-                    <FileAudio size={22} color="#6366F1" />
+                    <FileAudio size={22} color="#A5B4FC" />
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div
                       style={{
                         fontSize: '15.5px',
                         fontWeight: 700,
-                        color: 'var(--color-text-primary)',
+                        color: '#F8FAFC',
                         wordBreak: 'break-word',
                       }}
                     >
@@ -448,7 +757,7 @@ export const ProcessingPage: React.FC = () => {
                         flexWrap: 'wrap',
                         gap: '12px',
                         fontSize: '12px',
-                        color: 'var(--color-text-tertiary)',
+                        color: '#94A3B8',
                         marginTop: '4px',
                       }}
                     >
@@ -467,7 +776,7 @@ export const ProcessingPage: React.FC = () => {
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '4px',
-                          color: '#5B5CE6',
+                          color: '#A5B4FC',
                           fontWeight: 600,
                         }}
                       >
@@ -482,13 +791,13 @@ export const ProcessingPage: React.FC = () => {
                     style={{
                       fontSize: '26px',
                       fontWeight: 800,
-                      color: isComplete ? '#10B981' : '#5B5CE6',
+                      color: isComplete ? '#34D399' : '#A5B4FC',
                       lineHeight: 1,
                     }}
                   >
                     {progressPct}%
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--color-text-tertiary)', marginTop: '4px' }}>
+                  <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '4px' }}>
                     {statusData.completed_stages} of {statusData.total_stages} stages
                   </div>
                   <div
@@ -499,8 +808,9 @@ export const ProcessingPage: React.FC = () => {
                       gap: '4px',
                       fontSize: '11.5px',
                       fontWeight: 700,
-                      color: '#4F46E5',
-                      backgroundColor: 'rgba(99, 102, 241, 0.12)',
+                      color: '#C7D2FE',
+                      backgroundColor: 'rgba(99, 102, 241, 0.16)',
+                      border: '1px solid rgba(99, 102, 241, 0.25)',
                       padding: '2px 8px',
                       borderRadius: '999px',
                       fontVariantNumeric: 'tabular-nums',
@@ -516,7 +826,7 @@ export const ProcessingPage: React.FC = () => {
                 style={{
                   height: '8px',
                   borderRadius: '999px',
-                  backgroundColor: 'var(--color-surface-sunken)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.08)',
                   overflow: 'hidden',
                 }}
               >
@@ -528,98 +838,146 @@ export const ProcessingPage: React.FC = () => {
                     background: isComplete
                       ? 'linear-gradient(90deg, #10B981 0%, #34D399 100%)'
                       : statusData.status === 'failed'
-                      ? 'var(--error-fg)'
-                      : 'linear-gradient(90deg, #5B5CE6 0%, #8B5CF6 100%)',
+                      ? '#F43F5E'
+                      : 'linear-gradient(90deg, #6366F1 0%, #A855F7 100%)',
                     transition: 'width 0.4s ease',
                   }}
                 />
               </div>
+
+              {statusData.status_group === 'in_progress' && statusData.current_activity && (
+                <div
+                  style={{
+                    marginTop: '14px',
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    backgroundColor: 'rgba(99, 102, 241, 0.10)',
+                    border: '1px solid rgba(99, 102, 241, 0.25)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: '#E2E8F0' }}>
+                    <Sparkles size={15} color="#A5B4FC" className="animate-pulse" />
+                    <span>
+                      <strong style={{ color: '#F8FAFC' }}>Live Activity:</strong> {statusData.current_activity}
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: '#A5B4FC',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    <Clock size={12} />
+                    {formatHMS(elapsedSec)}
+                  </span>
+                </div>
+              )}
+
+              {isComplete && (
+                <div
+                  style={{
+                    marginTop: '14px',
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                    border: '1px solid rgba(52, 211, 153, 0.3)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    fontSize: '12.5px',
+                    color: '#34D399',
+                    fontWeight: 600,
+                  }}
+                >
+                  <CheckCircle2 size={17} />
+                  <span>
+                    {wasInProgressRef.current
+                      ? 'Audit complete! Redirecting to full transcript & tone evidence report...'
+                      : 'Audit complete! All pipeline stages succeeded.'}
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Live Activity or Completion Banner */}
-            {statusData.status_group === 'in_progress' && statusData.current_activity && (
-              <div
-                style={{
-                  padding: '12px 16px',
-                  borderRadius: '11px',
-                  backgroundColor: 'rgba(99, 102, 241, 0.08)',
-                  border: '1px solid rgba(99, 102, 241, 0.25)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                  marginBottom: '18px',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: 'var(--color-text-primary)' }}>
-                  <Sparkles size={16} color="#6366F1" className="animate-pulse" />
-                  <span>
-                    <strong>Live Activity:</strong> {statusData.current_activity}
+            {/* Live Transcribed Text Feed (AnimatedList) */}
+            <div style={{ ...FROSTED_CARD, padding: '18px 20px', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <MessageSquareText size={16} color="#A855F7" />
+                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#F8FAFC' }}>
+                    {utterances.length > 0 ? 'Live Transcribed Text' : 'Live Processing Stream'}
+                  </span>
+                </div>
+                <span style={{ fontSize: '11.5px', color: '#94A3B8' }}>
+                  {utterances.length > 0 ? `${utterances.length} utterances` : 'Waiting for Whisper output'}
+                </span>
+              </div>
+
+              <div style={{ flex: 1, minHeight: 0 }}>
+                <AnimatedList
+                  items={transcriptFeedItems}
+                  theme="dark"
+                  animation="pop"
+                  accentColor="#8B5CF6"
+                  width="100%"
+                  maxHeight={460}
+                  gap={8}
+                  frame={false}
+                  showGradients={true}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT COLUMN: Call Playback + Call Details + Live Logs */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, height: '100%' }}>
+            {/* Call Playback Card */}
+            <div style={{ ...FROSTED_CARD, padding: '18px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                  <div
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: '8px',
+                      background: 'rgba(99, 102, 241, 0.16)',
+                      border: '1px solid rgba(129, 140, 248, 0.3)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#A5B4FC',
+                    }}
+                  >
+                    <AudioWaveform size={15} />
+                  </div>
+                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#F8FAFC' }}>
+                    Call Playback
                   </span>
                 </div>
                 <span
                   style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: '#4F46E5',
-                    fontVariantNumeric: 'tabular-nums',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    backgroundColor: isPlaying ? 'rgba(56, 189, 248, 0.14)' : 'rgba(255, 255, 255, 0.05)',
+                    border: `1px solid ${isPlaying ? 'rgba(56, 189, 248, 0.35)' : 'rgba(255, 255, 255, 0.1)'}`,
+                    color: isPlaying ? '#38BDF8' : '#94A3B8',
                   }}
                 >
-                  <Clock size={13} />
-                  {formatHMS(elapsedSec)}
-                </span>
-              </div>
-            )}
-
-            {isComplete && (
-              <div
-                style={{
-                  padding: '12px 16px',
-                  borderRadius: '11px',
-                  backgroundColor: 'var(--success-bg)',
-                  border: '1px solid var(--success-border)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  fontSize: '13px',
-                  color: 'var(--success-fg)',
-                  fontWeight: 600,
-                  marginBottom: '18px',
-                }}
-              >
-                <CheckCircle2 size={18} />
-                <span>Audit complete! Redirecting to full transcript & tone evidence report...</span>
-              </div>
-            )}
-
-            <Stepper
-              stages={statusData.stages}
-              completedCount={statusData.completed_stages}
-              totalStages={statusData.total_stages}
-              onRetry={handleRetry}
-              isRetrying={isRetrying}
-            />
-          </div>
-
-          {/* RIGHT COLUMN: Call Playback + Call Details + Live Logs */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
-            {/* Call Playback Card */}
-            <div
-              style={{
-                backgroundColor: 'var(--color-surface)',
-                border: '1px solid var(--color-border)',
-                borderRadius: '14px',
-                padding: '18px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
-                <Play size={16} color="#6366F1" />
-                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                  Call Playback
+                  {isPlaying ? 'Playing' : 'Ready'}
                 </span>
               </div>
 
@@ -634,49 +992,78 @@ export const ProcessingPage: React.FC = () => {
                 onLoadedMetadata={(e) => setAudioDuration(e.currentTarget.duration)}
               />
 
-              {/* Waveform Visualizer */}
+              {/* Interactive Click-to-Seek Waveform Visualizer */}
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: '3px',
-                  height: '46px',
-                  padding: '6px 4px',
+                  height: '58px',
+                  padding: '8px 10px',
                   marginBottom: '12px',
+                  borderRadius: '12px',
+                  background: 'rgba(8, 8, 16, 0.55)',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
                 }}
               >
                 {WAVEFORM_BARS.map((h, i) => {
                   const barPct = i / WAVEFORM_BARS.length;
                   const active = barPct <= playProgressRatio;
                   return (
-                    <div
+                    <button
                       key={i}
+                      type="button"
+                      aria-label={`Seek to ${Math.round(barPct * 100)}%`}
+                      onClick={() => {
+                        if (!audioRef.current || totalDurSec <= 0) return;
+                        audioRef.current.currentTime = barPct * totalDurSec;
+                        setCurrentTime(barPct * totalDurSec);
+                      }}
                       style={{
                         flex: 1,
                         height: `${h}%`,
+                        padding: 0,
+                        border: 'none',
                         borderRadius: '999px',
-                        backgroundColor: active ? '#6366F1' : '#CBD5E1',
-                        transition: 'background-color 0.15s ease',
+                        cursor: totalDurSec > 0 ? 'pointer' : 'default',
+                        background: active
+                          ? 'linear-gradient(180deg, #38BDF8 0%, #818CF8 100%)'
+                          : 'rgba(148, 163, 184, 0.22)',
+                        boxShadow: active ? '0 0 8px rgba(99, 102, 241, 0.45)' : 'none',
+                        transition: 'background 0.15s ease, transform 0.15s ease',
                       }}
                     />
                   );
                 })}
               </div>
 
-              {/* Player Controls */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              {/* Sleek Player Control Dock */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                  padding: '8px 10px',
+                  borderRadius: '12px',
+                  background: 'rgba(255, 255, 255, 0.03)',
+                  border: '1px solid rgba(255, 255, 255, 0.07)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <button
                     type="button"
                     onClick={togglePlay}
                     aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
                     style={{
-                      width: '36px',
-                      height: '36px',
+                      width: '34px',
+                      height: '34px',
                       borderRadius: '999px',
                       border: 'none',
-                      background: 'linear-gradient(135deg, #5B5CE6 0%, #8B5CF6 100%)',
+                      background: 'linear-gradient(135deg, #6366F1 0%, #A855F7 100%)',
+                      boxShadow: '0 0 16px rgba(99, 102, 241, 0.45)',
                       color: '#fff',
                       display: 'flex',
                       alignItems: 'center',
@@ -685,9 +1072,53 @@ export const ProcessingPage: React.FC = () => {
                       flexShrink: 0,
                     }}
                   >
-                    {isPlaying ? <Pause size={15} /> : <Play size={15} style={{ marginLeft: '2px' }} />}
+                    {isPlaying ? <Pause size={14} /> : <Play size={14} style={{ marginLeft: '2px' }} />}
                   </button>
-                  <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!audioRef.current) return;
+                      const next = Math.max(0, audioRef.current.currentTime - 10);
+                      audioRef.current.currentTime = next;
+                      setCurrentTime(next);
+                    }}
+                    style={{
+                      fontSize: '10.5px',
+                      fontWeight: 700,
+                      padding: '4px 6px',
+                      borderRadius: '6px',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                      color: '#94A3B8',
+                      cursor: 'pointer',
+                    }}
+                    title="Rewind 10 seconds"
+                  >
+                    -10s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!audioRef.current || totalDurSec <= 0) return;
+                      const next = Math.min(totalDurSec, audioRef.current.currentTime + 10);
+                      audioRef.current.currentTime = next;
+                      setCurrentTime(next);
+                    }}
+                    style={{
+                      fontSize: '10.5px',
+                      fontWeight: 700,
+                      padding: '4px 6px',
+                      borderRadius: '6px',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                      color: '#94A3B8',
+                      cursor: 'pointer',
+                    }}
+                    title="Forward 10 seconds"
+                  >
+                    +10s
+                  </button>
+                  <span style={{ fontSize: '11.5px', fontWeight: 600, fontFamily: 'monospace', color: '#E2E8F0', fontVariantNumeric: 'tabular-nums' }}>
                     {formatTimeSec(currentTime)} / {formatTimeSec(totalDurSec)}
                   </span>
                 </div>
@@ -701,15 +1132,15 @@ export const ProcessingPage: React.FC = () => {
                       fontWeight: 700,
                       padding: '4px 8px',
                       borderRadius: '6px',
-                      border: '1px solid var(--color-border)',
-                      backgroundColor: 'var(--color-surface-sunken)',
-                      color: 'var(--color-text-primary)',
+                      border: '1px solid rgba(129, 140, 248, 0.25)',
+                      backgroundColor: 'rgba(99, 102, 241, 0.12)',
+                      color: '#C7D2FE',
                       cursor: 'pointer',
                     }}
                   >
                     {playbackRate}x
                   </button>
-                  <Volume2 size={14} color="var(--color-text-tertiary)" />
+                  <Volume2 size={14} color="#94A3B8" />
                   <input
                     type="range"
                     min={0}
@@ -722,74 +1153,142 @@ export const ProcessingPage: React.FC = () => {
                       setVolume(v);
                       if (audioRef.current) audioRef.current.volume = v;
                     }}
-                    style={{ width: '62px', accentColor: '#6366F1', cursor: 'pointer' }}
+                    style={{ width: '54px', accentColor: '#818CF8', cursor: 'pointer' }}
                   />
                 </div>
               </div>
             </div>
 
             {/* Call Details Card */}
-            <div
-              style={{
-                backgroundColor: 'var(--color-surface)',
-                border: '1px solid var(--color-border)',
-                borderRadius: '14px',
-                padding: '18px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-                <Info size={16} color="#6366F1" />
-                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                  Call Details
+            <div style={{ ...FROSTED_CARD, padding: '18px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                  <div
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: '8px',
+                      background: 'rgba(56, 189, 248, 0.14)',
+                      border: '1px solid rgba(56, 189, 248, 0.28)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#38BDF8',
+                    }}
+                  >
+                    <Info size={15} />
+                  </div>
+                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#F8FAFC' }}>
+                    Call Details
+                  </span>
+                </div>
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    letterSpacing: '0.06em',
+                    padding: '3px 8px',
+                    borderRadius: '999px',
+                    background: 'rgba(255, 255, 255, 0.05)',
+                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                    color: '#CBD5E1',
+                  }}
+                >
+                  {fileExt}
                 </span>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12.5px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
-                  <span style={{ color: 'var(--color-text-tertiary)' }}>File Name</span>
-                  <span style={{ fontWeight: 600, color: 'var(--color-text-primary)', textAlign: 'right', wordBreak: 'break-all' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+                <div
+                  style={{
+                    gridColumn: '1 / -1',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    background: 'rgba(255, 255, 255, 0.03)',
+                    border: '1px solid rgba(255, 255, 255, 0.06)',
+                  }}
+                >
+                  <div style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#64748B', marginBottom: '3px' }}>
+                    Recording File
+                  </div>
+                  <div style={{ fontSize: '12.5px', fontWeight: 600, color: '#F8FAFC', wordBreak: 'break-all' }}>
                     {statusData.filename || 'Recording'}
-                  </span>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
-                  <span style={{ color: 'var(--color-text-tertiary)' }}>Duration</span>
-                  <span style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>
+
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    background: 'rgba(255, 255, 255, 0.03)',
+                    border: '1px solid rgba(255, 255, 255, 0.06)',
+                  }}
+                >
+                  <div style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#64748B', marginBottom: '3px' }}>
+                    Duration
+                  </div>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#F8FAFC', fontVariantNumeric: 'tabular-nums' }}>
                     {statusData.duration_ms != null
-                      ? `${formatTimeSec(statusData.duration_ms / 1000)} (${(statusData.duration_ms / 1000).toFixed(1)}s)`
+                      ? `${formatTimeSec(statusData.duration_ms / 1000)}`
                       : 'Detecting...'}
-                  </span>
+                  </div>
+                  {statusData.duration_ms != null && (
+                    <div style={{ fontSize: '10.5px', color: '#94A3B8', marginTop: '1px' }}>
+                      {(statusData.duration_ms / 1000).toFixed(1)}s total
+                    </div>
+                  )}
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
-                  <span style={{ color: 'var(--color-text-tertiary)' }}>File Size</span>
-                  <span style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>
+
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    background: 'rgba(255, 255, 255, 0.03)',
+                    border: '1px solid rgba(255, 255, 255, 0.06)',
+                  }}
+                >
+                  <div style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#64748B', marginBottom: '3px' }}>
+                    File Size
+                  </div>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#F8FAFC', fontVariantNumeric: 'tabular-nums' }}>
                     {statusData.size_bytes != null ? `${(statusData.size_bytes / (1024 * 1024)).toFixed(2)} MB` : '--'}
-                  </span>
+                  </div>
+                  <div style={{ fontSize: '10.5px', color: '#94A3B8', marginTop: '1px' }}>
+                    {fileExt} audio stream
+                  </div>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
-                  <span style={{ color: 'var(--color-text-tertiary)' }}>Format</span>
-                  <span style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>{fileExt}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
-                  <span style={{ color: 'var(--color-text-tertiary)' }}>Analysis Mode</span>
-                  <span style={{ fontWeight: 600, color: '#5B5CE6', textAlign: 'right' }}>
-                    2-Layer Text + Voice Acoustics
-                  </span>
+
+                <div
+                  style={{
+                    gridColumn: '1 / -1',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.09) 0%, rgba(168, 85, 247, 0.07) 100%)',
+                    border: '1px solid rgba(129, 140, 248, 0.22)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#94A3B8' }}>
+                      Analysis Engine
+                    </div>
+                    <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#C7D2FE', marginTop: '2px' }}>
+                      2-Layer Text + Voice Acoustics
+                    </div>
+                  </div>
+                  <Sparkles size={16} color="#A5B4FC" />
                 </div>
               </div>
             </div>
 
             {/* Live Logs Card */}
-            <div
-              style={{
-                backgroundColor: 'var(--color-surface)',
-                border: '1px solid var(--color-border)',
-                borderRadius: '14px',
-                padding: '18px',
-              }}
-            >
+            <div style={{ ...FROSTED_CARD, padding: '18px', flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-                <Terminal size={16} color="#6366F1" />
-                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
+                <Terminal size={16} color="#A5B4FC" />
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#F8FAFC' }}>
                   Live Logs
                 </span>
               </div>
@@ -799,7 +1298,7 @@ export const ProcessingPage: React.FC = () => {
                   <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                     <span
                       style={{
-                        color: 'var(--color-text-tertiary)',
+                        color: '#64748B',
                         fontFamily: 'monospace',
                         fontSize: '11px',
                         flexShrink: 0,
@@ -817,15 +1316,15 @@ export const ProcessingPage: React.FC = () => {
                         flexShrink: 0,
                         backgroundColor:
                           log.tone === 'success'
-                            ? '#10B981'
+                            ? '#34D399'
                             : log.tone === 'error'
-                            ? '#EF4444'
-                            : '#6366F1',
+                            ? '#FB7185'
+                            : '#818CF8',
                       }}
                     />
                     <span
                       style={{
-                        color: log.tone === 'active' ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
+                        color: log.tone === 'active' ? '#F8FAFC' : '#CBD5E1',
                         fontWeight: log.tone === 'active' ? 600 : 400,
                         lineHeight: 1.35,
                         wordBreak: 'break-word',
@@ -838,6 +1337,7 @@ export const ProcessingPage: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
         </div>
       )}
     </div>

@@ -59,18 +59,22 @@ def align_segments_to_speakers(segments: list[SttSegment], wav_path: Optional[Pa
                 ])
 
             X = np.array(features)
-            X_scaled = StandardScaler().fit_transform(X)
+            X_scaled = np.clip(StandardScaler().fit_transform(X), -2.5, 2.5)
             kmeans = KMeans(n_clusters=2, random_state=42, n_init=10).fit(X_scaled)
             labels = kmeans.labels_
 
-            # Normalize so the opening speaker is 'A' and respondent is 'B'
-            first_label = labels[0]
-            cluster_to_speaker = {first_label: "A", 1 - first_label: "B"}
+            # Guard against degenerate single-outlier cluster collapse (e.g. 28:1 split)
+            counts = np.bincount(labels, minlength=2)
+            min_expected = max(2, int(len(segments) * 0.12))
+            if int(np.min(counts)) >= min_expected:
+                # Normalize so the opening speaker is 'A' and respondent is 'B'
+                first_label = labels[0]
+                cluster_to_speaker = {first_label: "A", 1 - first_label: "B"}
 
-            for seg, cluster in zip(segments, labels):
-                seg.speaker_label = cluster_to_speaker[cluster]
+                for seg, cluster in zip(segments, labels):
+                    seg.speaker_label = cluster_to_speaker[cluster]
 
-            return segments
+                return segments
         except Exception:
             pass
 

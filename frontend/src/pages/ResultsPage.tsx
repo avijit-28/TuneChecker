@@ -16,7 +16,8 @@ import {
   FileText, 
   Clock, 
   HardDrive,
-  RotateCcw 
+  RotateCcw,
+  Workflow
 } from 'lucide-react';
 
 export const ResultsPage: React.FC = () => {
@@ -51,7 +52,7 @@ export const ResultsPage: React.FC = () => {
 
       // If call is still validating, transcribing, analyzing, or re-running, redirect to processing stepper
       if (detailRes.status !== 'complete') {
-        navigate(`/calls/${id}/processing`);
+        navigate(`/app/calls/${id}/processing`);
         return;
       }
 
@@ -72,7 +73,7 @@ export const ResultsPage: React.FC = () => {
           innerErr?.status === 409 || 
           innerErr?.message?.toLowerCase().includes('not ready')
         ) {
-          navigate(`/calls/${id}/processing`);
+          navigate(`/app/calls/${id}/processing`);
           return;
         }
         throw innerErr;
@@ -143,7 +144,7 @@ export const ResultsPage: React.FC = () => {
       body: JSON.stringify({ roles }),
     });
     // Redirect to processing page to show re-evaluation stepper
-    navigate(`/calls/${id}/processing`);
+    navigate(`/app/calls/${id}/processing`);
   };
 
   const handleDelete = async () => {
@@ -153,7 +154,7 @@ export const ResultsPage: React.FC = () => {
     }
     try {
       await apiRequest(`/calls/${id}`, { method: 'DELETE' });
-      navigate('/history');
+      navigate('/app/history');
     } catch (err: any) {
       alert(`Deletion failed: ${err.message}`);
     }
@@ -168,7 +169,7 @@ export const ResultsPage: React.FC = () => {
     if (!window.confirm('Re-run full analysis with surgical audio enhancements?')) return;
     try {
       await apiRequest(`/calls/${id}/reanalyze`, { method: 'POST' });
-      navigate(`/calls/${id}/processing`);
+      navigate(`/app/calls/${id}/processing`);
     } catch (err: any) {
       alert(`Re-analysis failed: ${err.message}`);
     }
@@ -190,7 +191,7 @@ export const ResultsPage: React.FC = () => {
         <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
           <button
             type="button"
-            onClick={() => navigate(`/calls/${id}/processing`)}
+            onClick={() => navigate(`/app/calls/${id}/processing`)}
             style={{
               padding: '8px 16px',
               borderRadius: '8px',
@@ -205,7 +206,7 @@ export const ResultsPage: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => navigate('/history')}
+            onClick={() => navigate('/app/history')}
             style={{
               padding: '8px 16px',
               borderRadius: '8px',
@@ -243,7 +244,7 @@ export const ResultsPage: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
             <button
               type="button"
-              onClick={() => navigate('/history')}
+              onClick={() => navigate('/app/history')}
               style={{
                 background: 'none',
                 border: 'none',
@@ -272,6 +273,28 @@ export const ResultsPage: React.FC = () => {
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <button
+            type="button"
+            onClick={() => navigate(`/app/calls/${id}/processing`)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              border: '1px solid var(--color-border)',
+              backgroundColor: 'var(--color-surface)',
+              color: 'var(--color-text-primary)',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+            title="View live audit pipeline graph and processing details"
+          >
+            <Workflow size={15} color="var(--color-primary)" />
+            Pipeline
+          </button>
+
           <button
             type="button"
             onClick={handleReanalyze}

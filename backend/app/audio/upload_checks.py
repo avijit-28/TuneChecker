@@ -2,12 +2,14 @@ from pathlib import Path
 from app.utils.errors import AppError
 from app.config import settings
 
-VALID_EXTENSIONS = {".m4a", ".mp3", ".wav", ".mpeg", ".mpg", ".mpga", ".webm", ".ogg", ".aac", ".flac"}
+VALID_EXTENSIONS = {".m4a", ".mp4", ".mp3", ".wav", ".mpeg", ".mpg", ".mpga", ".webm", ".ogg", ".aac", ".flac"}
 VALID_MIME_TYPES = {
     "audio/mp4",
+    "video/mp4",
     "audio/x-m4a",
     "audio/m4a",
     "audio/mpeg",
+    "video/mpeg",
     "audio/mp3",
     "audio/mpg",
     "audio/wav",
@@ -24,7 +26,11 @@ def validate_filename_and_mime(filename: str, content_type: str) -> str:
     if not filename:
         raise AppError("FILE_EMPTY", "No file uploaded.", 422)
 
-    if content_type and content_type.lower().startswith("video/"):
+    lower_name = filename.lower()
+    lower_ct = content_type.lower() if content_type else ""
+    is_mp4_audio = lower_name.endswith(".mp4") and lower_ct in ("", "video/mp4", "audio/mp4", "application/octet-stream")
+    is_mpeg_audio = lower_name.endswith((".mpeg", ".mpg")) and lower_ct in ("", "video/mpeg", "audio/mpeg", "application/octet-stream")
+    if lower_ct.startswith("video/") and not (is_mp4_audio or is_mpeg_audio):
         raise AppError(
             "INVALID_FILE_TYPE",
             "Video files are not supported. Please upload an audio file or record via live microphone.",
@@ -33,11 +39,10 @@ def validate_filename_and_mime(filename: str, content_type: str) -> str:
         )
     
     # Check extension
-    lower_name = filename.lower()
     if not any(lower_name.endswith(ext) for ext in VALID_EXTENSIONS):
         raise AppError(
             "INVALID_FILE_TYPE",
-            "Unsupported file extension. Only audio files (.m4a, .mp3, .wav, .mpeg, .ogg, .aac, .flac) or live mic recordings (.webm) are supported.",
+            "Unsupported file extension. Only audio files (.m4a, .mp4, .mp3, .wav, .mpeg, .ogg, .aac, .flac) or live mic recordings (.webm) are supported.",
             415,
             details={"filename": filename, "supported": sorted(list(VALID_EXTENSIONS))}
         )
@@ -60,7 +65,7 @@ def validate_audio_container(header_bytes: bytes, filename: str) -> bool:
         return False
     
     ext = Path(filename).suffix.lower()
-    if ext == ".m4a":
+    if ext in (".m4a", ".mp4"):
         return validate_ftyp_box(header_bytes)
     elif ext == ".webm":
         return len(header_bytes) >= 4 and header_bytes[:4] == b"\x1a\x45\xdf\xa3"

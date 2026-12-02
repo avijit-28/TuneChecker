@@ -34,14 +34,17 @@ export const DropZone: React.FC<DropZoneProps> = ({ onFileSelect, disabled }) =>
 
   const validateAndSelect = (file: File) => {
     setError(null);
-    if (file.type && file.type.toLowerCase().startsWith('video/')) {
+    const lowerName = file.name.toLowerCase();
+    const lowerType = file.type ? file.type.toLowerCase() : '';
+    const isMp4 = lowerName.endsWith('.mp4') && (lowerType === '' || lowerType === 'video/mp4' || lowerType === 'audio/mp4');
+    const isMpeg = (lowerName.endsWith('.mpeg') || lowerName.endsWith('.mpg')) && (lowerType === '' || lowerType === 'video/mpeg' || lowerType === 'audio/mpeg');
+    if (lowerType.startsWith('video/') && !(isMp4 || isMpeg)) {
       setError('Video files are not supported. Please upload an audio file or record via live microphone.');
       return;
     }
-    const validExts = ['.m4a', '.mp3', '.wav', '.mpeg', '.mpg', '.mpga', '.webm', '.ogg', '.aac', '.flac'];
-    const lowerName = file.name.toLowerCase();
+    const validExts = ['.m4a', '.mp4', '.mp3', '.wav', '.mpeg', '.mpg', '.mpga', '.webm', '.ogg', '.aac', '.flac'];
     if (!validExts.some((ext) => lowerName.endsWith(ext))) {
-      setError('Only audio files (.m4a, .mp3, .wav, .mpeg, .ogg, .aac, .flac, .webm) or live mic recordings are accepted.');
+      setError('Only audio files (.m4a, .mp4, .mp3, .wav, .mpeg, .ogg, .aac, .flac, .webm) or live mic recordings are accepted.');
       return;
     }
     const maxMb = 50;
@@ -228,7 +231,7 @@ export const DropZone: React.FC<DropZoneProps> = ({ onFileSelect, disabled }) =>
           <input
             type="file"
             ref={inputRef}
-            accept=".m4a,.mp3,.wav,.mpeg,.mpg,.mpga,.ogg,.aac,.flac,.webm,audio/*"
+            accept=".m4a,.mp4,.mp3,.wav,.mpeg,.mpg,.mpga,.ogg,.aac,.flac,.webm,audio/*,video/mp4,video/mpeg"
             style={{ display: 'none' }}
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {
@@ -261,7 +264,7 @@ export const DropZone: React.FC<DropZoneProps> = ({ onFileSelect, disabled }) =>
             <span style={{ color: 'var(--color-primary)', textDecoration: 'underline' }}>browse</span>
           </div>
           <div style={{ fontSize: '13px', color: 'var(--color-text-tertiary)', marginTop: '6px' }}>
-            Audio files only (.m4a, .mp3, .wav, .mpeg, .ogg, .aac, .flac) • 10 seconds to 30 minutes • Up to 50 MB
+            Audio files only (.m4a, .mp4, .mp3, .wav, .mpeg, .ogg, .aac, .flac) • 10 seconds to 30 minutes • Up to 50 MB
           </div>
         </div>
       ) : (

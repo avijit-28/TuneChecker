@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
@@ -14,7 +14,6 @@ import {
   Menu01Icon,
 } from '@hugeicons/core-free-icons';
 import TechText from '../components/TechText/TechText';
-import GlowCursor from '../components/GlowCursor/GlowCursor';
 import FadeContent from '../components/FadeContent/FadeContent';
 import Magnet from '../components/Magnet/Magnet';
 import StarBorder from '../components/StarBorder/StarBorder';
@@ -30,6 +29,20 @@ export const PublicDashboardPage: React.FC = () => {
   const [activePanel, setActivePanel] = useState<ActivePanel>('none');
   const [simulatedPlaying, setSimulatedPlaying] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [heroFontSize, setHeroFontSize] = useState<number>(() => {
+    if (typeof window === 'undefined') return 88;
+    const w = window.innerWidth;
+    return w < 480 ? 38 : w < 768 ? 52 : w < 1024 ? 68 : 88;
+  });
+
+  useEffect(() => {
+    const updateSize = () => {
+      const w = window.innerWidth;
+      setHeroFontSize(w < 480 ? 38 : w < 768 ? 52 : w < 1024 ? 68 : 88);
+    };
+    window.addEventListener('resize', updateSize, { passive: true });
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
 
   const openPanel = (panel: ActivePanel) => {
     setActivePanel(panel);
@@ -46,24 +59,6 @@ export const PublicDashboardPage: React.FC = () => {
 
   return (
     <div className="landing-root">
-      {/* Interactive WebGL Fluid Glow Cursor Overlay */}
-      <GlowCursor
-        color="#38BDF8"
-        secondaryColor="#C084FC"
-        intensity={0.9}
-        trailWidth={1.1}
-        glow={1.0}
-        clickBurst={true}
-        quality="medium"
-        blendMode="screen"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          pointerEvents: 'none',
-          zIndex: 30,
-        }}
-      />
-
       {/* Interactive 3D WebGL Hyperspeed Background */}
       <div
         style={{
@@ -592,7 +587,7 @@ export const PublicDashboardPage: React.FC = () => {
                 text="Acoustic Clarity"
                 fontFamily="Inter, system-ui, -apple-system, sans-serif"
                 fontWeight={700}
-                fontSize={88}
+                fontSize={heroFontSize}
                 color="#FFFFFF"
                 accentColor="#38BDF8"
                 align="center"

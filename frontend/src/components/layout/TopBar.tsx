@@ -8,9 +8,9 @@ import {
   User as UserIcon,
   LogOut,
   Sliders,
-  CheckCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import NotificationCenter, { INITIAL_UPDATES, type NotificationItem } from './NotificationCenter';
 
 interface TopBarProps {
   onToggleMobileNav?: () => void;
@@ -23,6 +23,9 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleMobileNav }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_UPDATES);
+
+  const unreadCount = notifications.filter((n) => n.isUnread).length;
 
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -45,7 +48,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleMobileNav }) => {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
-      navigate(`/history?q=${encodeURIComponent(searchQuery.trim())}`);
+      navigate(`/app/history?q=${encodeURIComponent(searchQuery.trim())}`);
     }
   };
 
@@ -57,21 +60,6 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleMobileNav }) => {
     }
     return name.slice(0, 2).toUpperCase();
   };
-
-  const sampleNotifications = [
-    {
-      id: 'n1',
-      title: 'Audit Complete',
-      desc: 'WhatsApp Audio 2026-11-24 processed successfully.',
-      time: '5m ago',
-    },
-    {
-      id: 'n2',
-      title: 'Action Item Detected',
-      desc: 'Follow-up with client commitment recorded.',
-      time: '1h ago',
-    },
-  ];
 
   return (
     <header
@@ -168,70 +156,36 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleMobileNav }) => {
             }}
           >
             <Bell size={18} />
-            <span
-              style={{
-                position: 'absolute',
-                top: '7px',
-                right: '7px',
-                width: '8px',
-                height: '8px',
-                borderRadius: '50%',
-                background: '#EF4444',
-                boxShadow: '0 0 6px rgba(239, 68, 68, 0.8)',
-              }}
-            />
+            {unreadCount > 0 && (
+              <span
+                style={{
+                  position: 'absolute',
+                  top: '7px',
+                  right: '7px',
+                  width: '8px',
+                  height: '8px',
+                  borderRadius: '50%',
+                  background: '#EF4444',
+                  boxShadow: '0 0 6px rgba(239, 68, 68, 0.8)',
+                }}
+              />
+            )}
           </button>
 
-          {/* Notifications Dropdown */}
+          {/* Notifications Dropdown (notification-2) */}
           {notifDropdownOpen && (
-            <div
-              style={{
-                position: 'absolute',
-                top: '48px',
-                right: 0,
-                width: '320px',
-                background: '#181438',
-                border: '1px solid rgba(255, 255, 255, 0.12)',
-                borderRadius: '14px',
-                boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
-                padding: '14px',
-                zIndex: 200,
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-                  paddingBottom: '10px',
-                  marginBottom: '10px',
-                }}
-              >
-                <div style={{ fontWeight: 700, fontSize: '14px', color: '#ffffff' }}>Notifications</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: '#818CF8' }}>
-                  <CheckCheck size={14} /> All caught up
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {sampleNotifications.map((notif) => (
-                  <div
-                    key={notif.id}
-                    style={{
-                      padding: '10px 12px',
-                      background: 'rgba(255, 255, 255, 0.03)',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(255, 255, 255, 0.05)',
-                    }}
-                  >
-                    <div style={{ fontWeight: 600, fontSize: '13px', color: '#F1F5F9' }}>{notif.title}</div>
-                    <div style={{ fontSize: '12px', color: '#94A3B8', marginTop: '2px' }}>{notif.desc}</div>
-                    <div style={{ fontSize: '10px', color: '#64748B', marginTop: '4px' }}>{notif.time}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <NotificationCenter
+              items={notifications}
+              onMarkAllRead={() =>
+                setNotifications((prev) => prev.map((item) => ({ ...item, isUnread: false })))
+              }
+              onClearAll={() => setNotifications([])}
+              onMarkRead={(id) =>
+                setNotifications((prev) =>
+                  prev.map((item) => (item.id === id ? { ...item, isUnread: false } : item))
+                )
+              }
+            />
           )}
         </div>
 

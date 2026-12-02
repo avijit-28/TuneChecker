@@ -71,7 +71,7 @@ const LABEL_FONT = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 const FALLOFF_STEPS = 8;
 const SPRING = 320;
 const INHERIT = /^(currentcolor|inherit)$/i;
-const INTRO_DELAY = 0.15;
+const INTRO_DELAY = 0.04;
 const KICK_DECAY = 0.62;
 
 const approach = (current: number, target: number, dt: number, seconds: number) =>
@@ -1049,12 +1049,17 @@ const TechText = ({
     }
     const schemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
     schemeQuery?.addEventListener?.('change', wake);
-    if (document.fonts) document.fonts.ready.then(fontsLoaded, fontsLoaded);
+    let fontTimer: ReturnType<typeof setTimeout> | null = null;
+    if (document.fonts) {
+      document.fonts.ready.then(fontsLoaded, fontsLoaded);
+      fontTimer = setTimeout(fontsLoaded, 150);
+    }
 
     resize();
 
     return () => {
       alive = false;
+      if (fontTimer) clearTimeout(fontTimer);
       cancelAnimationFrame(raf);
       wakeRef.current = () => {};
       resizeObserver.disconnect();

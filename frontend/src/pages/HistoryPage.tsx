@@ -1,7 +1,23 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../api/client';
-import { Search, AlertOctagon, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
+import AnimatedList, { type AnimatedListItem } from '../components/AnimatedList/AnimatedList';
+import { HugeiconsIcon } from '@hugeicons/react';
+import { AiAudioIcon, ArrowRight01Icon } from '@hugeicons/core-free-icons';
+import {
+  Search,
+  AlertOctagon,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  UploadCloud,
+  Trash2,
+  Download,
+  CheckSquare,
+  Square,
+  Calendar,
+  X,
+} from 'lucide-react';
 
 interface CallListItemData {
   id: string;
@@ -15,17 +31,92 @@ interface CallListItemData {
   created_at: string;
 }
 
+type TimeframeFilter = 'all' | 'day' | 'week' | 'month';
+
+const TIMEFRAME_OPTIONS: { value: TimeframeFilter; label: string }[] = [
+  { value: 'all', label: 'All Time' },
+  { value: 'day', label: 'Last Day (24h)' },
+  { value: 'week', label: 'This Week' },
+  { value: 'month', label: 'This Month' },
+];
+
+const CARD_STYLE: React.CSSProperties = {
+  background: 'rgba(12, 12, 20, 0.50)',
+  backdropFilter: 'blur(2px)',
+  WebkitBackdropFilter: 'blur(2px)',
+  border: '1px solid rgba(255, 255, 255, 0.08)',
+  borderRadius: '14px',
+};
+
+const formatDuration = (ms: number | null) => {
+  if (!ms || ms <= 0) return '—';
+  const totalSec = Math.round(ms / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+};
+
+const formatSize = (bytes: number) => {
+  if (!bytes) return '—';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const formatDate = (iso: string) => {
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+};
+
+const getTimeframeBucket = (iso: string): 'day' | 'week' | 'month' | 'older' => {
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return 'older';
+  const diffHours = (Date.now() - ts) / (1000 * 60 * 60);
+  if (diffHours <= 24) return 'day';
+  if (diffHours <= 24 * 7) return 'week';
+  if (diffHours <= 24 * 30) return 'month';
+  return 'older';
+};
+
 export const HistoryPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+
   const [calls, setCalls] = useState<CallListItemData[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [toneFilter, setToneFilter] = useState<'all' | 'red' | 'green' | 'needs_review' | 'none'>('all');
-  const [search, setSearch] = useState('');
+  const [toneFilter, setToneFilter] = useState<'all' | 'red' | 'green' | 'needs_review' | 'none'>(() => {
+    const v = searchParams.get('verdict')?.toLowerCase();
+    if (v === 'red' || v === 'green' || v === 'needs_review') return v;
+    return 'all';
+  });
+  const [timeframeFilter, setTimeframeFilter] = useState<TimeframeFilter>('all');
+  const [search, setSearch] = useState(() => searchParams.get('q') || '');
   const [loading, setLoading] = useState(true);
+
+  // List 5: Bulk Selection State
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  useEffect(() => {
+    const qParam = searchParams.get('q');
+    if (qParam !== null && qParam !== search) {
+      setSearch(qParam);
+      setPage(1);
+    }
+  }, [searchParams]);
 
   const fetchCalls = async () => {
     try {
-      let url = `/calls?page=${page}&page_size=20`;
+      let url = `/calls?page=${page}&page_size=10`;
       if (search.trim()) url += `&q=${encodeURIComponent(search.trim())}`;
       if (toneFilter !== 'all') url += `&tone=${toneFilter}`;
 
@@ -41,417 +132,702 @@ export const HistoryPage: React.FC = () => {
 
   useEffect(() => {
     fetchCalls();
-
-    // Auto-poll if any call is in progress
     const timer = setInterval(() => {
       fetchCalls();
-    }, 5000);
-
+    }, 6000);
     return () => clearInterval(timer);
   }, [page, toneFilter, search]);
 
+  const filteredCalls = useMemo(() => {
+    if (timeframeFilter === 'all') return calls;
+    return calls.filter((c) => {
+      const bucket = getTimeframeBucket(c.created_at);
+      if (timeframeFilter === 'day') return bucket === 'day';
+      if (timeframeFilter === 'week') return bucket === 'day' || bucket === 'week';
+      if (timeframeFilter === 'month') return bucket === 'day' || bucket === 'week' || bucket === 'month';
+      return true;
+    });
+  }, [calls, timeframeFilter]);
+
+  const groupedSections = useMemo(() => {
+    const buckets: Record<'day' | 'week' | 'month' | 'older', CallListItemData[]> = {
+      day: [],
+      week: [],
+      month: [],
+      older: [],
+    };
+    for (const c of filteredCalls) {
+      buckets[getTimeframeBucket(c.created_at)].push(c);
+    }
+    const defs: { key: 'day' | 'week' | 'month' | 'older'; title: string }[] = [
+      { key: 'day', title: 'LAST DAY (24H)' },
+      { key: 'week', title: 'THIS WEEK' },
+      { key: 'month', title: 'THIS MONTH' },
+      { key: 'older', title: 'OLDER' },
+    ];
+    return defs
+      .filter((d) => buckets[d.key].length > 0)
+      .map((d) => ({ ...d, items: buckets[d.key] }));
+  }, [filteredCalls]);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
+
+  const allOnPageSelected =
+    filteredCalls.length > 0 && filteredCalls.every((c) => selectedIds.includes(c.id));
+
+  const toggleSelectAll = () => {
+    if (allOnPageSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !filteredCalls.some((c) => c.id === id)));
+    } else {
+      const merged = new Set([...selectedIds, ...filteredCalls.map((c) => c.id)]);
+      setSelectedIds(Array.from(merged));
+    }
+  };
+
+  const handleBulkExportCsv = () => {
+    const selectedCalls = calls.filter((c) => selectedIds.includes(c.id));
+    if (selectedCalls.length === 0) return;
+
+    const header = ['id', 'name', 'tone', 'status', 'duration_ms', 'size_bytes', 'created_at'];
+    const rows = selectedCalls.map((c) => [
+      c.id,
+      `"${(c.name || '').replace(/"/g, '""')}"`,
+      c.tone || 'PENDING',
+      c.status,
+      c.duration_ms ?? '',
+      c.size_bytes,
+      c.created_at,
+    ]);
+    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tunechecker-calls-${selectedCalls.length}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(selectedIds.map((id) => apiRequest(`/calls/${id}`, { method: 'DELETE' })));
+      setSelectedIds([]);
+      setConfirmDeleteOpen(false);
+      await fetchCalls();
+    } catch {
+      // Keep UI responsive
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const totalPages = Math.max(1, Math.ceil(total / 10));
+
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+    <div style={{ maxWidth: '1160px', margin: '0 auto' }}>
+      {/* Header */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '10px',
+          marginBottom: '10px',
+        }}
+      >
         <div>
-          <h1 style={{ fontSize: '24px', fontWeight: 800, margin: '0 0 6px 0', color: 'var(--color-text-primary)' }}>
-            Call Audit History ({total})
-          </h1>
-          <p style={{ margin: 0, fontSize: '14px', color: 'var(--color-text-secondary)' }}>
-            Search, filter, and inspect previously audited sales call recordings.
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <h1 style={{ fontSize: '20px', fontWeight: 700, margin: 0, color: '#F8FAFC', letterSpacing: '-0.02em' }}>
+              Call Audit History
+            </h1>
+            <span
+              style={{
+                fontSize: '11.5px',
+                fontWeight: 700,
+                padding: '2px 8px',
+                borderRadius: '9999px',
+                background: 'rgba(56, 189, 248, 0.14)',
+                color: '#38BDF8',
+                border: '1px solid rgba(56, 189, 248, 0.28)',
+              }}
+            >
+              {total} recordings
+            </span>
+          </div>
+          <p style={{ margin: '2px 0 0 0', fontSize: '12.5px', color: '#94A3B8' }}>
+            Slim timeframe-grouped feed for tone event verdicts, verbatim spans, and bulk actions.
           </p>
         </div>
 
         <Link
-          to="/upload"
+          to="/app/upload"
           style={{
-            padding: '8px 16px',
-            borderRadius: '8px',
-            backgroundColor: 'var(--color-primary)',
-            color: 'var(--color-on-primary)',
-            fontWeight: 600,
-            fontSize: '13px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '7px',
+            padding: '7px 14px',
+            borderRadius: '9px',
+            backgroundColor: '#FFFFFF',
+            color: '#09090B',
+            fontWeight: 700,
+            fontSize: '12.5px',
             textDecoration: 'none',
+            boxShadow: '0 4px 14px rgba(255, 255, 255, 0.14)',
           }}
         >
-          Upload New Call
+          <UploadCloud size={14} />
+          <span>Upload New Call</span>
         </Link>
       </div>
 
-      {/* Filters & Search Bar */}
+      {/* List 3: Event Feed Filter Bar + Timeframe Dropdown */}
       <div
         style={{
-          backgroundColor: 'var(--color-surface)',
-          borderRadius: '12px',
-          border: '1px solid var(--color-border)',
-          padding: '14px 18px',
+          ...CARD_STYLE,
+          padding: '9px 14px',
           display: 'flex',
           flexWrap: 'wrap',
-          gap: '16px',
+          gap: '10px',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: '20px',
+          marginBottom: '8px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-          {(['all', 'red', 'green', 'needs_review', 'none'] as const).map((filter) => {
-            const isSelected = toneFilter === filter;
-            const labels: Record<string, string> = {
-              all: 'All Calls',
-              red: 'RED Verdicts',
-              green: 'GREEN Verdicts',
-              needs_review: 'NEEDS REVIEW',
-              none: 'Not Analyzed',
-            };
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+          {(
+            [
+              { id: 'all', label: 'All Events', color: '#38BDF8' },
+              { id: 'red', label: 'RED Verdicts', color: '#F87171' },
+              { id: 'green', label: 'GREEN Protected', color: '#34D399' },
+              { id: 'needs_review', label: 'Needs Review', color: '#FBBF24' },
+              { id: 'none', label: 'Pending', color: '#94A3B8' },
+            ] as const
+          ).map((filter) => {
+            const isSelected = toneFilter === filter.id;
             return (
               <button
-                key={filter}
+                key={filter.id}
                 type="button"
                 onClick={() => {
-                  setToneFilter(filter);
+                  setToneFilter(filter.id);
                   setPage(1);
                 }}
                 style={{
-                  padding: '6px 12px',
-                  borderRadius: '20px',
-                  fontSize: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '4px 10px',
+                  borderRadius: '9999px',
+                  fontSize: '11.5px',
                   fontWeight: isSelected ? 700 : 500,
-                  border: isSelected
-                    ? '1px solid var(--color-primary)'
-                    : '1px solid var(--color-border)',
-                  backgroundColor: isSelected
-                    ? 'var(--color-primary-subtle)'
-                    : 'var(--color-surface)',
-                  color: isSelected ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+                  border: isSelected ? `1px solid ${filter.color}66` : '1px solid rgba(255, 255, 255, 0.1)',
+                  backgroundColor: isSelected ? `${filter.color}1F` : 'rgba(255, 255, 255, 0.03)',
+                  color: isSelected ? '#F8FAFC' : '#94A3B8',
                   cursor: 'pointer',
-                  transition: 'all 0.15s ease',
                 }}
               >
-                {labels[filter]}
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: filter.color }} />
+                <span>{filter.label}</span>
               </button>
             );
           })}
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            backgroundColor: 'var(--color-surface-sunken)',
-            padding: '6px 12px',
-            borderRadius: '8px',
-            border: '1px solid var(--color-border)',
-            width: '100%',
-            maxWidth: '240px',
-          }}
-        >
-          <Search size={14} color="var(--color-text-tertiary)" />
-          <input
-            type="text"
-            placeholder="Search by call name..."
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
+        {/* Right Controls: Timeframe Dropdown + Search */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <div
             style={{
-              background: 'none',
-              border: 'none',
-              fontSize: '13px',
-              color: 'var(--color-text-primary)',
-              outline: 'none',
-              width: '100%',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: 'rgba(255, 255, 255, 0.04)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              borderRadius: '8px',
+              padding: '5px 9px',
             }}
-          />
+          >
+            <Calendar size={12} color="#94A3B8" />
+            <select
+              aria-label="Timeframe filter"
+              value={timeframeFilter}
+              onChange={(e) => {
+                setTimeframeFilter(e.target.value as TimeframeFilter);
+                setPage(1);
+              }}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#E2E8F0',
+                fontSize: '12px',
+                fontWeight: 500,
+                outline: 'none',
+                cursor: 'pointer',
+              }}
+            >
+              {TIMEFRAME_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value} style={{ background: '#0F0F1A', color: '#F8FAFC' }}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ position: 'relative', width: '175px' }}>
+            <Search
+              size={13}
+              color="#64748B"
+              style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }}
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search recordings..."
+              style={{
+                width: '100%',
+                padding: '6px 10px 6px 29px',
+                borderRadius: '8px',
+                background: 'rgba(255, 255, 255, 0.04)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                color: '#F8FAFC',
+                fontSize: '12px',
+                outline: 'none',
+                boxSizing: 'border-box',
+              }}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Desktop Table */}
+      {/* List 5: Asset Library Bulk Actions Bar */}
       <div
-        className="responsive-table-container history-desktop-table"
         style={{
-          backgroundColor: 'var(--color-surface)',
-          borderRadius: '12px',
-          border: '1px solid var(--color-border)',
-          overflowX: 'auto',
+          ...CARD_STYLE,
+          padding: '7px 14px',
+          marginBottom: '8px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px',
+          borderColor: selectedIds.length > 0 ? 'rgba(56, 189, 248, 0.35)' : 'rgba(255, 255, 255, 0.08)',
         }}
       >
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-          <thead>
-            <tr
-              style={{
-                backgroundColor: 'var(--color-surface-sunken)',
-                borderBottom: '1px solid var(--color-border)',
-                color: 'var(--color-text-tertiary)',
-                fontWeight: 600,
-              }}
-            >
-              <th style={{ padding: '12px 20px' }}>Call Name</th>
-              <th style={{ padding: '12px 16px' }}>Tone Verdict</th>
-              <th style={{ padding: '12px 16px' }}>Duration</th>
-              <th style={{ padding: '12px 16px' }}>Uploaded At</th>
-              <th style={{ padding: '12px 16px' }}>Status</th>
-              <th style={{ padding: '12px 20px', textAlign: 'right' }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {calls.length === 0 ? (
-              <tr>
-                <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: 'var(--color-text-tertiary)' }}>
-                  {loading ? 'Loading calls...' : 'No calls match the current search and filters.'}
-                </td>
-              </tr>
-            ) : (
-              calls.map((c) => {
-                const durationSec = c.duration_ms ? `${(c.duration_ms / 1000).toFixed(0)}s` : '—';
-                const uploadDate = new Date(c.created_at).toLocaleDateString(undefined, {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                });
-
-                const isRed = c.tone === 'RED';
-                const isGreen = c.tone === 'GREEN';
-
-                const targetLink =
-                  c.status_group === 'in_progress' ? `/calls/${c.id}/processing` : `/calls/${c.id}`;
-
-                return (
-                  <tr
-                    key={c.id}
-                    style={{
-                      borderBottom: '1px solid var(--color-divider)',
-                      transition: 'background-color 0.1s ease',
-                    }}
-                  >
-                    <td style={{ padding: '14px 20px', fontWeight: 600 }}>
-                      <Link
-                        to={targetLink}
-                        style={{ color: 'var(--color-text-primary)', textDecoration: 'none' }}
-                      >
-                        {c.name}
-                      </Link>
-                    </td>
-
-                    <td style={{ padding: '14px 16px' }}>
-                      {isRed ? (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            padding: '3px 10px',
-                            borderRadius: '12px',
-                            backgroundColor: 'var(--tone-red-bg)',
-                            color: 'var(--tone-red-fg)',
-                            border: '1px solid var(--tone-red-border)',
-                            fontWeight: 700,
-                            fontSize: '11px',
-                          }}
-                        >
-                          <AlertOctagon size={13} /> RED
-                        </span>
-                      ) : isGreen ? (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            padding: '3px 10px',
-                            borderRadius: '12px',
-                            backgroundColor: 'var(--tone-green-bg)',
-                            color: 'var(--tone-green-fg)',
-                            border: '1px solid var(--tone-green-border)',
-                            fontWeight: 700,
-                            fontSize: '11px',
-                          }}
-                        >
-                          <CheckCircle2 size={13} /> GREEN
-                        </span>
-                      ) : c.tone === 'NEEDS_REVIEW' ? (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            padding: '3px 10px',
-                            borderRadius: '12px',
-                            backgroundColor: 'var(--tone-amber-bg, #FEF3C7)',
-                            color: 'var(--tone-amber-fg, #B45309)',
-                            border: '1px solid var(--tone-amber-border, #FCD34D)',
-                            fontWeight: 700,
-                            fontSize: '11px',
-                          }}
-                        >
-                          <AlertTriangle size={13} /> NEEDS REVIEW
-                        </span>
-                      ) : (
-                        <span
-                          style={{
-                            padding: '3px 10px',
-                            borderRadius: '12px',
-                            backgroundColor: 'var(--color-surface-sunken)',
-                            color: 'var(--color-text-tertiary)',
-                            fontSize: '11px',
-                            fontWeight: 600,
-                          }}
-                        >
-                          Not analyzed
-                        </span>
-                      )}
-                    </td>
-
-                    <td style={{ padding: '14px 16px', color: 'var(--color-text-secondary)', fontFamily: 'monospace' }}>
-                      {durationSec}
-                    </td>
-
-                    <td style={{ padding: '14px 16px', color: 'var(--color-text-tertiary)' }}>
-                      {uploadDate}
-                    </td>
-
-                    <td style={{ padding: '14px 16px' }}>
-                      <span
-                        style={{
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          textTransform: 'capitalize',
-                          color:
-                            c.status === 'complete'
-                              ? 'var(--success-fg)'
-                              : c.status === 'failed'
-                              ? 'var(--error-fg)'
-                              : 'var(--color-primary)',
-                        }}
-                      >
-                        {c.status.replace('_', ' ')}
-                      </span>
-                    </td>
-
-                    <td style={{ padding: '14px 20px', textAlign: 'right' }}>
-                      <Link
-                        to={targetLink}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          color: 'var(--color-primary)',
-                          fontWeight: 600,
-                          fontSize: '12px',
-                          textDecoration: 'none',
-                        }}
-                      >
-                        <span>View</span>
-                        <ArrowRight size={14} />
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Mobile Card List (<= 768px) */}
-      <div className="history-mobile-cards" style={{ display: 'none', flexDirection: 'column', gap: '10px' }}>
-        {calls.length === 0 ? (
-          <div
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <button
+            type="button"
+            onClick={toggleSelectAll}
             style={{
-              backgroundColor: 'var(--color-surface)',
-              borderRadius: '12px',
-              border: '1px solid var(--color-border)',
-              padding: '28px 16px',
-              textAlign: 'center',
-              color: 'var(--color-text-tertiary)',
-              fontSize: '13px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              background: 'transparent',
+              border: 'none',
+              color: '#E2E8F0',
+              fontSize: '12.5px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              padding: 0,
             }}
           >
-            {loading ? 'Loading calls...' : 'No calls match the current search and filters.'}
+            {allOnPageSelected ? <CheckSquare size={15} color="#38BDF8" /> : <Square size={15} color="#64748B" />}
+            <span>{allOnPageSelected ? 'Deselect page' : 'Select all on page'}</span>
+          </button>
+
+          {selectedIds.length > 0 && (
+            <span style={{ fontSize: '12px', color: '#38BDF8', fontWeight: 600 }}>
+              {selectedIds.length} selected
+            </span>
+          )}
+        </div>
+
+        {selectedIds.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={handleBulkExportCsv}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 11px',
+                borderRadius: '8px',
+                border: '1px solid rgba(56, 189, 248, 0.35)',
+                background: 'rgba(56, 189, 248, 0.14)',
+                color: '#38BDF8',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              <Download size={13} />
+              <span>Export CSV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteOpen(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 11px',
+                borderRadius: '8px',
+                border: '1px solid rgba(248, 113, 113, 0.4)',
+                background: 'rgba(239, 68, 68, 0.14)',
+                color: '#FCA5A5',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              <Trash2 size={13} />
+              <span>Delete Selected</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              title="Clear selection"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#94A3B8',
+                cursor: 'pointer',
+                padding: '4px',
+                display: 'flex',
+                alignItems: 'center',
+              }}
+            >
+              <X size={15} />
+            </button>
           </div>
-        ) : (
-          calls.map((c) => {
-            const durationSec = c.duration_ms ? `${(c.duration_ms / 1000).toFixed(0)}s` : '—';
-            const uploadDate = new Date(c.created_at).toLocaleDateString(undefined, {
-              month: 'short',
-              day: 'numeric',
-            });
-            const isRed = c.tone === 'RED';
-            const isGreen = c.tone === 'GREEN';
-            const targetLink =
-              c.status_group === 'in_progress' ? `/calls/${c.id}/processing` : `/calls/${c.id}`;
-
-            return (
-              <Link
-                key={c.id}
-                to={targetLink}
-                style={{
-                  backgroundColor: 'var(--color-surface)',
-                  borderRadius: '12px',
-                  border: '1px solid var(--color-border)',
-                  padding: '14px',
-                  textDecoration: 'none',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                  <span
-                    style={{
-                      fontSize: '13.5px',
-                      fontWeight: 700,
-                      color: 'var(--color-text-primary)',
-                      wordBreak: 'break-word',
-                      lineHeight: 1.35,
-                      flex: 1,
-                      minWidth: 0,
-                    }}
-                  >
-                    {c.name}
-                  </span>
-                  <span
-                    style={{
-                      flexShrink: 0,
-                      padding: '2px 8px',
-                      borderRadius: '999px',
-                      fontSize: '10.5px',
-                      fontWeight: 700,
-                      backgroundColor: isRed
-                        ? 'var(--tone-red-bg)'
-                        : isGreen
-                        ? 'var(--tone-green-bg)'
-                        : 'var(--color-surface-sunken)',
-                      color: isRed
-                        ? 'var(--tone-red-fg)'
-                        : isGreen
-                        ? 'var(--tone-green-fg)'
-                        : 'var(--color-text-tertiary)',
-                      border: `1px solid ${
-                        isRed
-                          ? 'var(--tone-red-border)'
-                          : isGreen
-                          ? 'var(--tone-green-border)'
-                          : 'var(--color-border)'
-                      }`,
-                    }}
-                  >
-                    {isRed ? 'RED' : isGreen ? 'GREEN' : c.tone === 'NEEDS_REVIEW' ? 'REVIEW' : 'PENDING'}
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--color-text-tertiary)' }}>
-                  <span>{durationSec} • {uploadDate}</span>
-                  <span style={{ textTransform: 'capitalize', fontWeight: 600, color: c.status === 'complete' ? 'var(--success-fg)' : 'var(--color-primary)' }}>
-                    {c.status}
-                  </span>
-                </div>
-              </Link>
-            );
-          })
         )}
       </div>
+
+      {/* Average-Sized Timeframe-Grouped AnimatedList Feed with Hidden-Scrollbar Scroll Overlay */}
+      <div
+        className="history-scroll-overlay"
+        style={{
+          ...CARD_STYLE,
+          padding: '12px 14px',
+          maxHeight: 'calc(100vh - 340px)',
+          overflowY: 'auto',
+          position: 'relative',
+          maskImage: 'linear-gradient(to bottom, transparent 0%, black 14px, black calc(100% - 18px), transparent 100%)',
+          WebkitMaskImage:
+            'linear-gradient(to bottom, transparent 0%, black 14px, black calc(100% - 18px), transparent 100%)',
+        }}
+      >
+        {loading && calls.length === 0 ? (
+          <div style={{ padding: '44px 16px', textAlign: 'center', color: '#94A3B8', fontSize: '14px' }}>
+            Loading call audit history...
+          </div>
+        ) : groupedSections.length === 0 ? (
+          <div style={{ padding: '44px 16px', textAlign: 'center', color: '#94A3B8', fontSize: '14px' }}>
+            No recordings match the current filter. Try clearing your search or timeframe.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {groupedSections.map((section) => {
+              const sectionItems: AnimatedListItem[] = section.items.map((call) => ({
+                id: call.id,
+                title: call.name || `Call #${call.id.slice(0, 8)}`,
+              }));
+
+              return (
+                <div key={section.key}>
+                  {/* Timeframe Section Header */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0 6px 4px 6px',
+                      borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        letterSpacing: '0.07em',
+                        color: '#94A3B8',
+                      }}
+                    >
+                      {section.title}
+                    </span>
+                    <span style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>
+                      {section.items.length} {section.items.length === 1 ? 'call' : 'calls'}
+                    </span>
+                  </div>
+
+                  <AnimatedList
+                    items={sectionItems}
+                    theme="dark"
+                    accentColor="#38BDF8"
+                    frame={false}
+                    width="100%"
+                    maxHeight="none"
+                    showGradients={false}
+                    animation="pop"
+                    gap={6}
+                    className="history-slim-list"
+                    itemClassName="history-slim-item"
+                    onItemSelect={(_, index) => {
+                      const target = section.items[index];
+                      if (!target) return;
+                      if (target.status !== 'complete') {
+                        navigate(`/app/calls/${target.id}/processing`);
+                      } else {
+                        navigate(`/app/calls/${target.id}`);
+                      }
+                    }}
+                    renderItem={(_, idx, isSelected) => {
+                      const call = section.items[idx];
+                      if (!call) return null;
+                      const isChecked = selectedIds.includes(call.id);
+                      const tone = call.tone || 'PENDING';
+
+                      const badge =
+                        tone === 'RED'
+                          ? { bg: 'rgba(248, 113, 113, 0.16)', color: '#F87171', icon: AlertOctagon }
+                          : tone === 'GREEN'
+                          ? { bg: 'rgba(52, 211, 153, 0.16)', color: '#34D399', icon: CheckCircle2 }
+                          : tone === 'NEEDS_REVIEW'
+                          ? { bg: 'rgba(251, 191, 36, 0.16)', color: '#FBBF24', icon: AlertTriangle }
+                          : { bg: 'rgba(148, 163, 184, 0.16)', color: '#94A3B8', icon: Clock };
+
+                      const BadgeIcon = badge.icon;
+
+                      return (
+                        <div
+                          style={{
+                            width: '100%',
+                            boxSizing: 'border-box',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '11px',
+                            padding: '10px 14px',
+                            borderRadius: '10px',
+                            background: isChecked ? 'rgba(56, 189, 248, 0.08)' : 'rgba(255, 255, 255, 0.025)',
+                            border: `1px solid ${
+                              isChecked || isSelected ? 'rgba(56, 189, 248, 0.4)' : 'rgba(255, 255, 255, 0.07)'
+                            }`,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                            <button
+                              type="button"
+                              aria-label={`Select ${call.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleSelect(call.id);
+                              }}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                padding: 0,
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {isChecked ? <CheckSquare size={15} color="#38BDF8" /> : <Square size={15} color="#64748B" />}
+                            </button>
+
+                            <HugeiconsIcon icon={AiAudioIcon} size={14} color="#38BDF8" />
+
+                            <span
+                              style={{
+                                fontSize: '13.5px',
+                                fontWeight: 600,
+                                color: '#F8FAFC',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                minWidth: 0,
+                                flex: 1,
+                              }}
+                            >
+                              {call.name || `Call #${call.id.slice(0, 8)}`}
+                            </span>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                            <span
+                              style={{
+                                fontSize: '11.5px',
+                                color: '#64748B',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {formatDuration(call.duration_ms)} · {formatSize(call.size_bytes)} · {formatDate(call.created_at)}
+                            </span>
+
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '10.5px',
+                                fontWeight: 700,
+                                padding: '2px 8px',
+                                borderRadius: '9999px',
+                                background: badge.bg,
+                                color: badge.color,
+                              }}
+                            >
+                              <BadgeIcon size={11} />
+                              <span>{tone}</span>
+                            </span>
+
+                            <HugeiconsIcon icon={ArrowRight01Icon} size={13} color="#64748B" />
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Fixed Pagination Bar Below Scroll Overlay */}
+      {totalPages > 1 && (
+        <div
+          style={{
+            ...CARD_STYLE,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginTop: '10px',
+            padding: '8px 16px',
+            fontSize: '12px',
+            color: '#94A3B8',
+          }}
+        >
+          <span>
+            Page {page} of {totalPages}
+          </span>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              style={{
+                padding: '5px 12px',
+                borderRadius: '8px',
+                border: '1px solid rgba(255, 255, 255, 0.12)',
+                background: 'transparent',
+                color: page <= 1 ? '#475569' : '#E2E8F0',
+                cursor: page <= 1 ? 'not-allowed' : 'pointer',
+              }}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              style={{
+                padding: '5px 12px',
+                borderRadius: '8px',
+                border: '1px solid rgba(255, 255, 255, 0.12)',
+                background: 'transparent',
+                color: page >= totalPages ? '#475569' : '#E2E8F0',
+                cursor: page >= totalPages ? 'not-allowed' : 'pointer',
+              }}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Delete Confirmation Modal */}
+      {confirmDeleteOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.8)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px',
+          }}
+          onClick={() => setConfirmDeleteOpen(false)}
+        >
+          <div
+            style={{
+              background: '#110D16',
+              border: '1px solid rgba(239, 68, 68, 0.4)',
+              borderRadius: '16px',
+              width: '100%',
+              maxWidth: '400px',
+              padding: '22px',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ margin: '0 0 8px 0', fontSize: '16px', fontWeight: 700, color: '#FCA5A5' }}>
+              Delete {selectedIds.length} Selected Recording{selectedIds.length > 1 ? 's' : ''}?
+            </h3>
+            <p style={{ margin: '0 0 18px 0', fontSize: '13px', color: '#CBD5E1', lineHeight: 1.5 }}>
+              This will permanently remove the selected audio recordings and their audit transcripts.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteOpen(false)}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  background: 'transparent',
+                  color: '#CBD5E1',
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={handleBulkDelete}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: '#EF4444',
+                  color: '#FFFFFF',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: bulkBusy ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {bulkBusy ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
