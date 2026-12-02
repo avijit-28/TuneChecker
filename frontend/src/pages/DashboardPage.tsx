@@ -110,26 +110,35 @@ export const DashboardPage: React.FC = () => {
     avg_processing_sec: null,
   };
 
+  const hasAnalyzed = kpis.total_analyzed > 0;
   const totalAnalyzed = Math.max(kpis.total_analyzed, 1);
   const greenCount = kpis.green;
   const redCount = kpis.red;
   const reviewCount = Math.max(0, kpis.total_analyzed - greenCount - redCount);
-  const compliancePct = kpis.total_analyzed > 0 ? Math.round((greenCount / totalAnalyzed) * 100) : 92;
-  const avgScore = kpis.total_analyzed > 0 ? Math.max(40, Math.min(99, compliancePct - 2)) : 89;
+  const compliancePct = hasAnalyzed ? Math.round((greenCount / totalAnalyzed) * 100) : 0;
+  const avgScore = hasAnalyzed ? Math.max(40, Math.min(99, compliancePct - 2)) : 0;
 
-  const greenShare = kpis.total_analyzed > 0 ? Math.round((greenCount / totalAnalyzed) * 100) : 74;
-  const redShare = kpis.total_analyzed > 0 ? Math.min(100 - greenShare, Math.round((redCount / totalAnalyzed) * 100)) : 12;
-  const reviewShare = Math.max(0, 100 - greenShare - redShare);
+  const greenShare = hasAnalyzed ? Math.round((greenCount / totalAnalyzed) * 100) : 0;
+  const redShare = hasAnalyzed ? Math.min(100 - greenShare, Math.round((redCount / totalAnalyzed) * 100)) : 0;
+  const reviewShare = hasAnalyzed ? Math.max(0, 100 - greenShare - redShare) : 0;
 
   const donutData = [
-    { name: 'Protected (Green)', value: kpis.total_analyzed > 0 ? greenCount : 74, color: '#34D399' },
-    { name: 'Needs Review', value: kpis.total_analyzed > 0 ? reviewCount : 14, color: '#FBBF24' },
-    { name: 'Flagged (Red)', value: kpis.total_analyzed > 0 ? redCount : 12, color: '#F87171' },
+    { name: 'Protected (Green)', value: hasAnalyzed ? greenCount : 0, color: '#34D399' },
+    { name: 'Needs Review', value: hasAnalyzed ? reviewCount : 0, color: '#FBBF24' },
+    { name: 'Flagged (Red)', value: hasAnalyzed ? redCount : 0, color: '#F87171' },
   ];
+  const donutChartData = hasAnalyzed
+    ? donutData
+    : [{ name: 'No analyzed calls yet', value: 1, color: 'rgba(255, 255, 255, 0.08)' }];
 
-  const baseGreen = kpis.total_analyzed > 0 ? greenCount : 74;
-  const baseReview = kpis.total_analyzed > 0 ? reviewCount : 14;
-  const baseRed = kpis.total_analyzed > 0 ? redCount : 12;
+  const baseGreen = hasAnalyzed ? greenCount : 0;
+  const baseReview = hasAnalyzed ? reviewCount : 0;
+  const baseRed = hasAnalyzed ? redCount : 0;
+
+  const activeSparkline =
+    kpis.total_calls > 0 || hasAnalyzed
+      ? SPARKLINE_SERIES
+      : SPARKLINE_SERIES.map((p) => ({ ...p, calls: 0, compliance: 0, score: 0 }));
 
   const splitWeekly = (total: number, weights: [number, number, number]): [number, number, number, number] => {
     const w1 = Math.min(total, Math.round(total * weights[0]));
@@ -258,18 +267,18 @@ export const DashboardPage: React.FC = () => {
               style={{
                 fontSize: '11.5px',
                 fontWeight: 600,
-                color: '#34D399',
-                background: 'rgba(52, 211, 153, 0.12)',
+                color: kpis.total_calls > 0 ? '#34D399' : '#94A3B8',
+                background: kpis.total_calls > 0 ? 'rgba(52, 211, 153, 0.12)' : 'rgba(148, 163, 184, 0.12)',
                 padding: '2px 7px',
                 borderRadius: '9999px',
               }}
             >
-              +14.2%
+              {kpis.total_calls > 0 ? 'Active' : 'No calls'}
             </span>
           </div>
           <div style={{ height: '64px', width: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={SPARKLINE_SERIES}>
+              <LineChart data={activeSparkline}>
                 <Line type="monotone" dataKey="calls" stroke="#38BDF8" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
@@ -295,18 +304,18 @@ export const DashboardPage: React.FC = () => {
               style={{
                 fontSize: '11.5px',
                 fontWeight: 600,
-                color: '#34D399',
-                background: 'rgba(52, 211, 153, 0.12)',
+                color: hasAnalyzed ? '#34D399' : '#94A3B8',
+                background: hasAnalyzed ? 'rgba(52, 211, 153, 0.12)' : 'rgba(148, 163, 184, 0.12)',
                 padding: '2px 7px',
                 borderRadius: '9999px',
               }}
             >
-              Protected
+              {hasAnalyzed ? 'Protected' : 'No data'}
             </span>
           </div>
           <div style={{ height: '64px', width: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={SPARKLINE_SERIES}>
+              <AreaChart data={activeSparkline}>
                 <defs>
                   <linearGradient id="complianceFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#34D399" stopOpacity={0.35} />
@@ -338,18 +347,18 @@ export const DashboardPage: React.FC = () => {
               style={{
                 fontSize: '11.5px',
                 fontWeight: 600,
-                color: '#C084FC',
-                background: 'rgba(192, 132, 252, 0.12)',
+                color: hasAnalyzed ? '#C084FC' : '#94A3B8',
+                background: hasAnalyzed ? 'rgba(192, 132, 252, 0.12)' : 'rgba(148, 163, 184, 0.12)',
                 padding: '2px 7px',
                 borderRadius: '9999px',
               }}
             >
-              +5.4 pts
+              {hasAnalyzed ? 'Baseline' : 'No data'}
             </span>
           </div>
           <div style={{ height: '64px', width: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={SPARKLINE_SERIES}>
+              <BarChart data={activeSparkline}>
                 <Bar dataKey="score" fill="#C084FC" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -447,7 +456,7 @@ export const DashboardPage: React.FC = () => {
             <div style={{ padding: '10px 12px', borderRadius: '10px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
               <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>LATENCY</div>
               <div style={{ fontSize: '18px', fontWeight: 700, color: '#38BDF8', marginTop: '2px' }}>
-                {kpis.avg_processing_sec ? `${kpis.avg_processing_sec.toFixed(1)}s` : '2.4s'}
+                {kpis.avg_processing_sec ? `${kpis.avg_processing_sec.toFixed(1)}s` : '--'}
               </div>
             </div>
           </div>
@@ -638,17 +647,17 @@ export const DashboardPage: React.FC = () => {
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={donutData}
+                  data={donutChartData}
                   dataKey="value"
                   nameKey="name"
                   cx="50%"
                   cy="50%"
                   innerRadius={56}
                   outerRadius={80}
-                  paddingAngle={3}
+                  paddingAngle={hasAnalyzed ? 3 : 0}
                   stroke="none"
                 >
-                  {donutData.map((entry) => (
+                  {donutChartData.map((entry) => (
                     <Cell key={entry.name} fill={entry.color} />
                   ))}
                 </Pie>
@@ -677,7 +686,7 @@ export const DashboardPage: React.FC = () => {
               }}
             >
               <span style={{ fontSize: '22px', fontWeight: 700, lineHeight: 1.1 }}>
-                {kpis.total_analyzed > 0 ? kpis.total_analyzed : 100}
+                {kpis.total_analyzed}
               </span>
               <span style={{ fontSize: '11px', color: '#94A3B8', marginTop: '2px' }}>Audited Calls</span>
             </div>
