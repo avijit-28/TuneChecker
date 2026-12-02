@@ -60,16 +60,6 @@ const PERIOD_LABELS: Record<PeriodOption, string> = {
   all: 'All time',
 };
 
-const SPARKLINE_SERIES = [
-  { label: 'Mon', calls: 12, compliance: 82, score: 78 },
-  { label: 'Tue', calls: 18, compliance: 86, score: 84 },
-  { label: 'Wed', calls: 15, compliance: 84, score: 81 },
-  { label: 'Thu', calls: 24, compliance: 91, score: 89 },
-  { label: 'Fri', calls: 29, compliance: 93, score: 92 },
-  { label: 'Sat', calls: 21, compliance: 89, score: 87 },
-  { label: 'Sun', calls: 32, compliance: 94, score: 93 },
-];
-
 export const DashboardPage: React.FC = () => {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -115,8 +105,8 @@ export const DashboardPage: React.FC = () => {
   const greenCount = kpis.green;
   const redCount = kpis.red;
   const reviewCount = Math.max(0, kpis.total_analyzed - greenCount - redCount);
+  const attentionCount = redCount + reviewCount;
   const compliancePct = hasAnalyzed ? Math.round((greenCount / totalAnalyzed) * 100) : 0;
-  const avgScore = hasAnalyzed ? Math.max(40, Math.min(99, compliancePct - 2)) : 0;
 
   const greenShare = hasAnalyzed ? Math.round((greenCount / totalAnalyzed) * 100) : 0;
   const redShare = hasAnalyzed ? Math.min(100 - greenShare, Math.round((redCount / totalAnalyzed) * 100)) : 0;
@@ -135,17 +125,45 @@ export const DashboardPage: React.FC = () => {
   const baseReview = hasAnalyzed ? reviewCount : 0;
   const baseRed = hasAnalyzed ? redCount : 0;
 
-  const activeSparkline =
-    kpis.total_calls > 0 || hasAnalyzed
-      ? SPARKLINE_SERIES
-      : SPARKLINE_SERIES.map((p) => ({ ...p, calls: 0, compliance: 0, score: 0 }));
-
   const recentCalls = data?.recent_calls ?? [];
+
+  const toDayKey = (ms: number) => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  };
+
+  const nowMs = Date.now();
+  const dailyCounts = new Map<string, { calls: number; green: number; attention: number }>();
+  for (const c of recentCalls) {
+    if (!c?.created_at) continue;
+    const t = new Date(c.created_at).getTime();
+    if (Number.isNaN(t)) continue;
+    const key = toDayKey(t);
+    const entry = dailyCounts.get(key) || { calls: 0, green: 0, attention: 0 };
+    entry.calls += 1;
+    const tone = String(c.tone || c.latest_verdict || c.verdict || '').toUpperCase();
+    if (tone === 'GREEN') entry.green += 1;
+    else if (tone === 'RED' || tone === 'NEEDS_REVIEW') entry.attention += 1;
+    dailyCounts.set(key, entry);
+  }
+
+  const dailySparkline = Array.from({ length: 7 }, (_, i) => {
+    const dayMs = nowMs - (6 - i) * 86400000;
+    const key = toDayKey(dayMs);
+    const bucket = dailyCounts.get(key) || { calls: 0, green: 0, attention: 0 };
+    const label = new Date(dayMs).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const safePct = bucket.calls > 0 ? Math.round((bucket.green / bucket.calls) * 100) : 0;
+    return {
+      label,
+      calls: bucket.calls,
+      compliance: safePct,
+      attention: bucket.attention,
+    };
+  });
 
   const callTimestamps = recentCalls
     .map((c: any) => (c?.created_at ? new Date(c.created_at).getTime() : NaN))
     .filter((t: number) => !Number.isNaN(t));
-  const nowMs = Date.now();
   const earliestMs = callTimestamps.length > 0 ? Math.min(...callTimestamps) : nowMs;
   const latestMs = callTimestamps.length > 0 ? Math.max(...callTimestamps) : nowMs;
   const spanDays = (latestMs - earliestMs) / (1000 * 60 * 60 * 24);
@@ -290,10 +308,10 @@ export const DashboardPage: React.FC = () => {
 
       {/* Row 1: 4 Capitalio Summary KPI Cards with Embedded Visualizations */}
       <div className="capitalio-kpi-grid">
-        {/* Card 1: Total Audited Calls + Line Sparkline */}
+        {/* Card 1: Total Calls + Real Daily Sparkline */}
         <div className="capitalio-card">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-            <span style={{ fontSize: '13.5px', color: '#CBD5E1', fontWeight: 500 }}>Total Audited Calls</span>
+            <span style={{ fontSize: '13.5px', color: '#CBD5E1', fontWeight: 500 }}>Total Calls</span>
             <div className="capitalio-icon-badge">
               <HugeiconsIcon icon={AiAudioIcon} size={16} color="#38BDF8" />
             </div>
@@ -310,27 +328,27 @@ export const DashboardPage: React.FC = () => {
                 borderRadius: '9999px',
               }}
             >
-              {kpis.total_calls > 0 ? 'Active' : 'No calls'}
+              {kpis.total_calls > 0 ? `${kpis.total_analyzed} audited` : 'No calls'}
             </span>
           </div>
           <div style={{ height: '64px', width: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={activeSparkline}>
-                <Line type="monotone" dataKey="calls" stroke="#38BDF8" strokeWidth={2} dot={false} />
+              <LineChart data={dailySparkline}>
+                <Line type="monotone" dataKey="calls" stroke="#38BDF8" strokeWidth={2} dot={{ r: 2, fill: '#38BDF8' }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
-            <span>Mon</span>
-            <span>Thu</span>
-            <span>Sun</span>
+            <span>{dailySparkline[0]?.label}</span>
+            <span>{dailySparkline[3]?.label}</span>
+            <span>Today</span>
           </div>
         </div>
 
-        {/* Card 2: Tone Compliance + Smooth Area Chart */}
+        {/* Card 2: Safe Tone Rate + Real Daily Area Chart */}
         <div className="capitalio-card">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-            <span style={{ fontSize: '13.5px', color: '#CBD5E1', fontWeight: 500 }}>Tone Compliance</span>
+            <span style={{ fontSize: '13.5px', color: '#CBD5E1', fontWeight: 500 }}>Safe Tone Rate</span>
             <div className="capitalio-icon-badge">
               <HugeiconsIcon icon={ShieldCheckIcon} size={16} color="#34D399" />
             </div>
@@ -347,12 +365,12 @@ export const DashboardPage: React.FC = () => {
                 borderRadius: '9999px',
               }}
             >
-              {hasAnalyzed ? 'Protected' : 'No data'}
+              {hasAnalyzed ? `${greenCount} of ${kpis.total_analyzed} green` : 'No data'}
             </span>
           </div>
           <div style={{ height: '64px', width: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={activeSparkline}>
+              <AreaChart data={dailySparkline}>
                 <defs>
                   <linearGradient id="complianceFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#34D399" stopOpacity={0.35} />
@@ -364,45 +382,45 @@ export const DashboardPage: React.FC = () => {
             </ResponsiveContainer>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
-            <span>Baseline</span>
-            <span>Mid</span>
-            <span>Current</span>
+            <span>{dailySparkline[0]?.label}</span>
+            <span>{dailySparkline[3]?.label}</span>
+            <span>Today</span>
           </div>
         </div>
 
-        {/* Card 3: Avg Quality Score + Bar Chart */}
+        {/* Card 3: Needs Attention + Real Daily Bar Chart */}
         <div className="capitalio-card">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-            <span style={{ fontSize: '13.5px', color: '#CBD5E1', fontWeight: 500 }}>Avg Quality Score</span>
+            <span style={{ fontSize: '13.5px', color: '#CBD5E1', fontWeight: 500 }}>Needs Attention</span>
             <div className="capitalio-icon-badge">
-              <HugeiconsIcon icon={Analytics01Icon} size={16} color="#C084FC" />
+              <HugeiconsIcon icon={Analytics01Icon} size={16} color="#FBBF24" />
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '10px' }}>
-            <span style={{ fontSize: '26px', fontWeight: 700, letterSpacing: '-0.02em' }}>{avgScore}/100</span>
+            <span style={{ fontSize: '26px', fontWeight: 700, letterSpacing: '-0.02em' }}>{attentionCount}</span>
             <span
               style={{
                 fontSize: '11.5px',
                 fontWeight: 600,
-                color: hasAnalyzed ? '#C084FC' : '#94A3B8',
-                background: hasAnalyzed ? 'rgba(192, 132, 252, 0.12)' : 'rgba(148, 163, 184, 0.12)',
+                color: attentionCount > 0 ? '#FBBF24' : '#34D399',
+                background: attentionCount > 0 ? 'rgba(251, 191, 36, 0.12)' : 'rgba(52, 211, 153, 0.12)',
                 padding: '2px 7px',
                 borderRadius: '9999px',
               }}
             >
-              {hasAnalyzed ? 'Baseline' : 'No data'}
+              {hasAnalyzed ? `${redCount} Red · ${reviewCount} Review` : 'No data'}
             </span>
           </div>
           <div style={{ height: '64px', width: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={activeSparkline}>
-                <Bar dataKey="score" fill="#C084FC" radius={[4, 4, 0, 0]} />
+              <BarChart data={dailySparkline}>
+                <Bar dataKey="attention" fill="#FBBF24" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
-            <span>7d Ago</span>
-            <span>Midweek</span>
+            <span>{dailySparkline[0]?.label}</span>
+            <span>{dailySparkline[3]?.label}</span>
             <span>Today</span>
           </div>
         </div>
